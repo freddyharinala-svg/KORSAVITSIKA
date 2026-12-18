@@ -9,6 +9,7 @@ var _poly: Polygon2D
 
 
 func _ready() -> void:
+	add_to_group("unsafe")
 	var rect := RectangleShape2D.new()
 	rect.size = size
 	_cs = CollisionShape2D.new()

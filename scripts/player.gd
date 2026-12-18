@@ -18,7 +18,8 @@ const WALL_SLIDE_SPEED := 120.0
 const WALL_JUMP_PUSH := 350.0
 const WALL_LOCK_TIME := 0.2
 const CLIMB_SPEED := 250.0
-const FALL_LIMIT := 600.0
+const FALL_LIMIT := 260.0
+const SAFE_HISTORY := 72
 const BOOST_MULT := 1.35
 const ZIP_SPEED := 650.0
 const ZIP_HANG := Vector2(0.0, 40.0)
@@ -82,6 +83,7 @@ var _hang_from := Vector2.ZERO
 var _hang_to := Vector2.ZERO
 var _ledge_cool := 0.0
 var _shake := 0.0
+var _safe_hist: Array[Vector2] = []
 var _blob: Sprite2D
 var _dust: CPUParticles2D
 var _burst: CPUParticles2D
@@ -270,7 +272,9 @@ func die() -> void:
 	_boost_t = 0.0
 	_end_slide()
 	_climbing = false
-	position = _spawn
+	# Course : on repart du dernier sol sûr (environ 1 s en arrière), pas du départ du niveau.
+	position = _safe_hist[0] if not _safe_hist.is_empty() else _spawn
+	_safe_hist.clear()
 	velocity = Vector2.ZERO
 	_wall_run_t = WALL_RUN_TIME
 	_camera.reset_smoothing()
@@ -316,6 +320,10 @@ func _physics_process(delta: float) -> void:
 	if on_floor and not _was_floor:
 		_on_land(_vy_pre)
 	_was_floor = on_floor
+	if on_floor and _on_safe_ground():
+		_safe_hist.append(position)
+		if _safe_hist.size() > SAFE_HISTORY:
+			_safe_hist.pop_front()
 	_wall_lock = maxf(_wall_lock - delta, 0.0)
 	var on_wall := is_on_wall() and not on_floor and _wall_lock <= 0.0 and not _vault_active
 
@@ -415,6 +423,16 @@ func _physics_process(delta: float) -> void:
 	_vy_pre = velocity.y
 	move_and_slide()
 	_update_pose()
+
+
+## Sol fixe (pas une plateforme mobile ni fragile) sur lequel on peut être remis après une chute.
+func _on_safe_ground() -> bool:
+	for i in get_slide_collision_count():
+		var c := get_slide_collision(i)
+		if c.get_normal().y < -0.7:
+			var col := c.get_collider()
+			return col is StaticBody2D and not col.is_in_group("unsafe")
+	return false
 
 
 func _update_pose() -> void:
