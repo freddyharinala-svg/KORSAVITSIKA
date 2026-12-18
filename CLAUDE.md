@@ -1,7 +1,7 @@
 # Korsavitsika (jeu Godot)
 
 ## Projet
-- Nouveau jeu Godot 4.7.2, dossier D:\KORSAVITSIKA. Jeu 2D de course à pied et parkour, fusion des concepts Vector et Downhill. En ligne, multijoueur (course jusqu'à 8 joueurs). Références visuelles : modele.png (circuit Rova d'Antananarivo en 4 zones, bibliothèque d'obstacles) et obstacle.png (écran de jeu : classement, chrono, bonus, commandes tactiles). Plateforme : Android.
+- Nouveau jeu Godot 4.7.2, dossier D:\KORSAVITSIKA. Jeu 2D de course à pied et parkour, fusion des concepts Vector et Downhill. En ligne, multijoueur (course jusqu'à 8 joueurs). Références visuelles : modele.png (circuit Rova d'Antananarivo en 4 zones, bibliothèque d'obstacles) et obstacle.png (écran de jeu : classement, chrono, bonus, commandes tactiles). Plateforme : Android. Pur jeu de course en ligne : pas de poursuite ni de menace derrière le joueur, pas de mort qui renvoie au départ (une chute ne fait que ralentir).
 - Langages : GDScript (gameplay, mouvements, parkour, combats, collisions, animations) ; C# (systèmes complexes, logique alternative) ; GLSL (shaders 2D, effets lumineux, ombres, effets visuels) ; JavaScript (services web, interfaces externes) ; SQL (comptes, statistiques, classements).
 - Ce projet est séparé du jeu ADY (D:\GGM). Ne jamais toucher à D:\GGM.
 
