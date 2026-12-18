@@ -55,6 +55,7 @@ var ladder_x := 0.0
 var coins := 0
 var finished := false
 var flow := 0
+var slow_count := 0
 var score := 0
 
 var _coyote := 0.0
@@ -211,6 +212,13 @@ func _update_fx(delta: float) -> void:
 		_blob.modulate.a = 0.55 * (1.0 - clampf(d / 400.0, 0.0, 1.0))
 	_dust.emitting = false
 	_sparks.emitting = _boost_t > 0.0 or flow >= 3
+
+
+## Éclaboussure à l'entrée dans l'eau : l'élan retombe.
+func splash() -> void:
+	_break_flow()
+	_boost_t = 0.0
+	_shake = maxf(_shake, 3.0)
 
 
 func boost(duration: float) -> void:
@@ -418,6 +426,8 @@ func _physics_process(delta: float) -> void:
 			target = MAX_SPEED * mult
 		elif Input.is_action_pressed("slower"):
 			target = MIN_SPEED
+		if slow_count > 0:
+			target *= 0.45
 		velocity.x = move_toward(velocity.x, target, ACCEL * delta)
 
 	_vy_pre = velocity.y
