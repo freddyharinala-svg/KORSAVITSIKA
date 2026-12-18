@@ -1,0 +1,32 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/zones/z1.tscn" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/player.tscn" id="2"]
+[ext_resource type="Script" path="res://scripts/hud.gd" id="3"]
+[ext_resource type="Script" path="res://scripts/touch_controls.gd" id="4"]
+
+[ext_resource type="Script" path="res://scripts/decor/decor.gd" id="5"]
+
+[ext_resource type="Script" path="res://scripts/decor/street_lights.gd" id="6"]
+
+[node name="Main" type="Node2D"]
+
+[node name="Decor" type="Node" parent="."]
+script = ExtResource("5")
+
+[node name="Ambient" type="CanvasModulate" parent="."]
+color = Color(0.5, 0.46, 0.68, 1)
+
+[node name="StreetLights" type="Node2D" parent="."]
+script = ExtResource("6")
+
+[node name="Z1" parent="." instance=ExtResource("1")]
+
+[node name="Player" parent="." instance=ExtResource("2")]
+position = Vector2(100, -50)
+
+[node name="Hud" type="CanvasLayer" parent="."]
+script = ExtResource("3")
+
+[node name="TouchControls" type="CanvasLayer" parent="."]
+script = ExtResource("4")
