@@ -149,13 +149,13 @@ func _near() -> void:
 		var w := _rng.randf_range(190.0, 300.0)
 		var h := _rng.randf_range(110.0, 210.0)
 		var tone := _rng.randf_range(0.0, 0.04)
-		var body := Color(0.13 + tone, 0.1 + tone, 0.23 + tone)
+		var body := Color(0.06 + tone * 0.5, 0.05 + tone * 0.5, 0.11 + tone * 0.5)
 		draw_rect(Rect2(x, 40.0 - h, w, h + 380.0), body)
-		draw_rect(Rect2(x, 40.0 - h, w, 4.0), Color(0.3, 0.22, 0.45))
+		draw_rect(Rect2(x, 40.0 - h, w, 3.0), Color(0.18, 0.14, 0.3))
 		var cols := int((w - 20.0) / 44.0)
 		for c in cols:
 			for r in int((h - 40.0) / 62.0):
-				_window(x + 18.0 + c * 44.0, 40.0 - h + 22.0 + r * 62.0, 20.0, 30.0, _rng.randf() > 0.55)
+				_window(x + 18.0 + c * 44.0, 40.0 - h + 22.0 + r * 62.0, 20.0, 30.0, _rng.randf() > 0.7)
 		x += w + _rng.randf_range(30.0, 90.0)
 	# Poteaux électriques et câbles.
 	for px in [200.0, 1000.0]:

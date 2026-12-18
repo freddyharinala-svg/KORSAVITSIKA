@@ -10,8 +10,9 @@ func _ready() -> void:
 	_vignette()
 	var pb := ParallaxBackground.new()
 	add_child(pb)
-	_add_layer(pb, "palace", Vector2(0.12, 1.0), 3200.0)
-	_add_layer(pb, "town", Vector2(0.3, 1.0), 2400.0)
+	# Photos libres d'Antananarivo (voir assets/CREDITS.md), passées en nuit.
+	_add_photo(pb, "res://assets/backgrounds/city_night.jpg", 0.08, 0.9, 40.0)
+	_add_photo(pb, "res://assets/backgrounds/rova_hill_night.webp", 0.22, 0.8, 90.0)
 	_add_layer(pb, "near", Vector2(0.6, 1.0), 1600.0)
 
 
@@ -61,6 +62,21 @@ func _sky() -> void:
 	stars.set_script(LayerDraw)
 	stars.set("kind", "stars")
 	cl.add_child(stars)
+
+
+## Bande de photo qui défile et se répète (l'image est déjà symétrique aux jonctions).
+func _add_photo(pb: ParallaxBackground, path: String, motion_x: float, scale: float, bottom_y: float) -> void:
+	var tex: Texture2D = load(path)
+	var layer := ParallaxLayer.new()
+	layer.motion_scale = Vector2(motion_x, 1.0)
+	layer.motion_mirroring = Vector2(tex.get_width() * scale, 0.0)
+	pb.add_child(layer)
+	var spr := Sprite2D.new()
+	spr.texture = tex
+	spr.centered = false
+	spr.scale = Vector2(scale, scale)
+	spr.position = Vector2(0.0, bottom_y - tex.get_height() * scale)
+	layer.add_child(spr)
 
 
 func _add_layer(pb: ParallaxBackground, kind: String, scale: Vector2, period: float) -> void:
