@@ -1,0 +1,24 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/menu.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/decor/decor.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/decor/menu_drift.gd" id="3"]
+
+[node name="Menu" type="Node2D"]
+script = ExtResource("3")
+
+[node name="Decor" type="Node" parent="."]
+script = ExtResource("2")
+
+[node name="Ambient" type="CanvasModulate" parent="."]
+color = Color(0.5, 0.46, 0.68, 1)
+
+[node name="Ui" type="CanvasLayer" parent="."]
+layer = 5
+
+[node name="Root" type="Control" parent="Ui"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("1")

@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/zones/z1.tscn" id="1"]
 [ext_resource type="PackedScene" path="res://scenes/player.tscn" id="2"]
@@ -9,6 +9,8 @@
 [ext_resource type="Script" path="res://scripts/race_manager.gd" id="9"]
 
 [ext_resource type="Script" path="res://scripts/decor/street_lights.gd" id="6"]
+
+[ext_resource type="Script" path="res://scripts/pause_menu.gd" id="10"]
 
 [node name="Main" type="Node2D"]
 
@@ -34,3 +36,6 @@ script = ExtResource("3")
 
 [node name="TouchControls" type="CanvasLayer" parent="."]
 script = ExtResource("4")
+
+[node name="PauseMenu" type="CanvasLayer" parent="."]
+script = ExtResource("10")
