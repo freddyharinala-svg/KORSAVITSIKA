@@ -458,11 +458,6 @@ script = ExtResource("2")
 size = Vector2(240, 260)
 color = Color(0.2, 0.2, 0.3, 1)
 
-[node name="PitRamp1" type="StaticBody2D" parent="."]
-position = Vector2(2300, 140)
-script = ExtResource("7")
-size = Vector2(240, 140)
-
 [node name="Water1" type="Area2D" parent="."]
 position = Vector2(2420, 118)
 script = ExtResource("15")
@@ -473,11 +468,6 @@ position = Vector2(3190, 270)
 script = ExtResource("2")
 size = Vector2(300, 260)
 color = Color(0.2, 0.2, 0.3, 1)
-
-[node name="PitRamp2" type="StaticBody2D" parent="."]
-position = Vector2(3040, 140)
-script = ExtResource("7")
-size = Vector2(300, 140)
 
 [node name="Water2" type="Area2D" parent="."]
 position = Vector2(3190, 118)
@@ -490,11 +480,6 @@ script = ExtResource("2")
 size = Vector2(600, 260)
 color = Color(0.2, 0.2, 0.3, 1)
 
-[node name="PitRamp3" type="StaticBody2D" parent="."]
-position = Vector2(5580, 140)
-script = ExtResource("7")
-size = Vector2(420, 140)
-
 [node name="Water3" type="Area2D" parent="."]
 position = Vector2(5700, 118)
 script = ExtResource("15")
@@ -506,11 +491,6 @@ script = ExtResource("2")
 size = Vector2(800, 260)
 color = Color(0.2, 0.2, 0.3, 1)
 
-[node name="PitRamp4" type="StaticBody2D" parent="."]
-position = Vector2(6780, 140)
-script = ExtResource("7")
-size = Vector2(420, 140)
-
 [node name="Water4" type="Area2D" parent="."]
 position = Vector2(6800, 118)
 script = ExtResource("15")
@@ -521,11 +501,6 @@ position = Vector2(14210, 270)
 script = ExtResource("2")
 size = Vector2(420, 260)
 color = Color(0.2, 0.2, 0.3, 1)
-
-[node name="PitRamp5" type="StaticBody2D" parent="."]
-position = Vector2(14000, 140)
-script = ExtResource("7")
-size = Vector2(420, 140)
 
 [node name="Water5" type="Area2D" parent="."]
 position = Vector2(14210, 118)
