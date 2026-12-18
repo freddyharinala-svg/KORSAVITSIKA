@@ -1,6 +1,8 @@
 extends StaticBody2D
 ## Rampe montante vers la droite. L'origine est le coin bas-gauche.
 
+const Surface := preload("res://scripts/decor/surface.gd")
+
 @export var size := Vector2(240, 100)
 
 
@@ -10,8 +12,8 @@ func _ready() -> void:
 	cp.polygon = pts
 	add_child(cp)
 	var poly := Polygon2D.new()
-	poly.color = Color(0.85, 0.5, 0.2)
 	poly.polygon = pts
+	Surface.apply(poly, 3, global_position)
 	add_child(poly)
 	var occ := LightOccluder2D.new()
 	var op := OccluderPolygon2D.new()

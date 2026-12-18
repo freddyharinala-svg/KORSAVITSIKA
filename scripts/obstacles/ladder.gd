@@ -13,13 +13,13 @@ func _ready() -> void:
 	var h := size * 0.5
 	for sx in [-12.0, 12.0]:
 		var rail := Polygon2D.new()
-		rail.color = Color(0.8, 0.6, 0.2)
+		rail.color = Color(0.42, 0.28, 0.14)
 		rail.polygon = PackedVector2Array([Vector2(sx - 3, -h.y), Vector2(sx + 3, -h.y), Vector2(sx + 3, h.y), Vector2(sx - 3, h.y)])
 		add_child(rail)
 	var y := -h.y + 15.0
 	while y < h.y:
 		var rung := Polygon2D.new()
-		rung.color = Color(0.8, 0.6, 0.2)
+		rung.color = Color(0.42, 0.28, 0.14)
 		rung.polygon = PackedVector2Array([Vector2(-12, y - 2), Vector2(12, y - 2), Vector2(12, y + 2), Vector2(-12, y + 2)])
 		add_child(rung)
 		y += 30.0

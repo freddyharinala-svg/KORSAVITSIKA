@@ -1,6 +1,8 @@
 extends StaticBody2D
 ## Plateforme fragile : disparaît 0,4 s après qu'on marche dessus, revient 2 s plus tard.
 
+const Surface := preload("res://scripts/decor/surface.gd")
+
 @export var size := Vector2(120, 20)
 
 var _triggered := false
@@ -17,9 +19,17 @@ func _ready() -> void:
 	add_child(_cs)
 	var h := size * 0.5
 	_poly = Polygon2D.new()
-	_poly.color = Color(0.7, 0.55, 0.45)
-	_poly.polygon = PackedVector2Array([Vector2(-h.x, -h.y), Vector2(h.x, -h.y), Vector2(h.x, h.y), Vector2(-h.x, h.y)])
+	_poly.polygon = Surface.rect_pts(size)
+	Surface.apply(_poly, 1, Vector2.ZERO)
+	_poly.color = Color(0.85, 0.75, 0.65)
 	add_child(_poly)
+	# Fissures : elles disparaissent avec la plateforme.
+	for cx in [-0.25, 0.2]:
+		var crack := Line2D.new()
+		crack.width = 1.6
+		crack.default_color = Color(0.05, 0.03, 0.02, 0.9)
+		crack.points = PackedVector2Array([Vector2(size.x * cx, -h.y), Vector2(size.x * cx + 5.0, -h.y * 0.3), Vector2(size.x * cx - 4.0, h.y * 0.3), Vector2(size.x * cx + 3.0, h.y)])
+		_poly.add_child(crack)
 	var sensor := Area2D.new()
 	var srect := RectangleShape2D.new()
 	srect.size = Vector2(size.x - 10.0, 8.0)
