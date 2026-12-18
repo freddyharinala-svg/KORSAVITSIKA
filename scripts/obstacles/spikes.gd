@@ -9,6 +9,7 @@ const TOOTH := 30.0
 
 
 func _ready() -> void:
+	add_to_group("hazard")
 	var rect := RectangleShape2D.new()
 	rect.size = Vector2(size.x - 10.0, size.y - 6.0)
 	var cs := CollisionShape2D.new()

@@ -24,6 +24,7 @@ const BOOST_MULT := 1.35
 const ZIP_SPEED := 650.0
 const ZIP_HANG := Vector2(0.0, 40.0)
 const LightTex := preload("res://scripts/decor/light_tex.gd")
+const AiBrain := preload("res://scripts/ai_brain.gd")
 const STAND_SIZE := Vector2(40, 80)
 const SLIDE_SIZE := Vector2(40, 40)
 
@@ -55,6 +56,15 @@ var ladder_x := 0.0
 var coins := 0
 var finished := false
 var flow := 0
+## Course.
+var is_ai := false
+var ai_skill := 0.8
+var racer_name := "Rouge"
+var racer_color := Color(0.85, 0.15, 0.2)
+var frozen := false
+var race_t := 0.0
+var finish_time := -1.0
+var brain: RefCounted
 var slow_count := 0
 var score := 0
 
@@ -107,6 +117,20 @@ var _swing_t := 0.0
 
 func _ready() -> void:
 	add_to_group("player")
+	add_to_group("racer")
+	if is_ai:
+		_camera.enabled = false
+		brain = AiBrain.new()
+		brain.skill = ai_skill
+		brain.pace = randf_range(0.5, 0.9)
+		var lbl := Label.new()
+		lbl.text = racer_name
+		lbl.add_theme_font_size_override("font_size", 14)
+		lbl.add_theme_color_override("font_color", racer_color)
+		lbl.position = Vector2(-24.0, -72.0)
+		add_child(lbl)
+	else:
+		add_to_group("local_player")
 	_spawn = position
 	_build_fx()
 	_ensure_action("jump", [KEY_SPACE, KEY_UP, KEY_W])
@@ -289,9 +313,22 @@ func die() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if brain:
+		brain.think(self, delta)
 	if position.y > FALL_LIMIT:
 		die()
 		return
+	if frozen:
+		velocity.x = 0.0
+		velocity.y += GRAVITY * delta
+		move_and_slide()
+		_rig.set_pose("idle", 0.0, 0.0)
+		_update_fx(delta)
+		return
+	if not finished:
+		race_t += delta
+	elif finish_time < 0.0:
+		finish_time = race_t
 
 	_update_fx(delta)
 	_boost_t = maxf(_boost_t - delta, 0.0)
@@ -314,7 +351,7 @@ func _physics_process(delta: float) -> void:
 		_hang_update(delta)
 		return
 
-	if (not _climbing and ladder_count > 0 and Input.is_action_pressed("jump")):
+	if (not _climbing and ladder_count > 0 and _pressed("jump")):
 		_climbing = true
 		_trick_t = 0.0
 		_trick_done = false
@@ -343,12 +380,12 @@ func _physics_process(delta: float) -> void:
 		velocity.y += GRAVITY * delta
 
 	# Rebord à portée en l'air : on s'accroche.
-	if not on_floor and not _vault_active and _ledge_cool <= 0.0 and velocity.x > 0.0 and velocity.y > -420.0:
+	if not on_floor and not _vault_active and _ledge_cool <= 0.0 and velocity.x >= 0.0 and velocity.y > -420.0:
 		if _try_ledge():
 			return
 
 	# Glissade au sol ; en l'air, prépare une roulade pour la réception.
-	if Input.is_action_just_pressed("slide"):
+	if _just_pressed("slide"):
 		if on_floor:
 			_start_slide(false)
 		else:
@@ -359,7 +396,7 @@ func _physics_process(delta: float) -> void:
 			_end_slide()
 
 	if not on_floor:
-		if Input.is_action_just_pressed("trick") and _trick_t <= 0.0 and not _trick_done:
+		if _just_pressed("trick") and _trick_t <= 0.0 and not _trick_done:
 			_trick_t = TRICK_TIME
 		if _trick_t > 0.0:
 			_trick_t -= delta
@@ -367,7 +404,7 @@ func _physics_process(delta: float) -> void:
 				_trick_t = 0.0
 				_trick_done = true
 
-	if Input.is_action_just_pressed("jump"):
+	if _just_pressed("jump"):
 		_buffer = JUMP_BUFFER
 		_intent_t = VAULT_INTENT
 	else:
@@ -375,7 +412,9 @@ func _physics_process(delta: float) -> void:
 
 	# Obstacle bas devant : saut contextuel (propre si « saut » au bon moment, sinon maladroit).
 	var vaultable := false
-	if on_floor and not _sliding and velocity.x > 60.0 and not finished:
+	if _sliding and is_on_wall() and _can_stand():
+		_end_slide()
+	if on_floor and not _sliding and (velocity.x > 60.0 or is_on_wall()) and not finished:
 		var front := _probe_front()
 		if not front.is_empty() and front.height >= VAULT_MIN_H and front.height <= VAULT_MAX_H:
 			vaultable = true
@@ -384,7 +423,7 @@ func _physics_process(delta: float) -> void:
 			var t_need := (vy - sqrt(maxf(vy * vy - 2.0 * GRAVITY * (h + 6.0), 0.0))) / GRAVITY
 			if _intent_t > 0.0 and front.gap <= velocity.x * t_need + 6.0:
 				_vault(h, true)
-			elif front.gap <= 6.0 + velocity.x * delta:
+			elif front.gap <= 6.0 + maxf(velocity.x, 0.0) * delta:
 				_vault(h, false)
 
 	# Sauts : sol (sauf si un saut d'obstacle est en attente), puis rebond de mur.
@@ -402,12 +441,12 @@ func _physics_process(delta: float) -> void:
 			_buffer = 0.0
 			on_wall = false
 			_add_flow(10)
-	if not _vault_active and Input.is_action_just_released("jump") and velocity.y < JUMP_VELOCITY * 0.4:
+	if not _vault_active and _just_released("jump") and velocity.y < JUMP_VELOCITY * 0.4:
 		velocity.y = JUMP_VELOCITY * 0.4
 
 	# Wall run (saut maintenu) puis glissade le long du mur.
 	if on_wall:
-		if Input.is_action_pressed("jump") and _wall_run_t > 0.0:
+		if _pressed("jump") and _wall_run_t > 0.0:
 			velocity.y = WALL_RUN_SPEED
 			_wall_run_t -= delta
 		else:
@@ -422,9 +461,9 @@ func _physics_process(delta: float) -> void:
 			target = RUN_SPEED * 0.4
 		elif _sliding:
 			target = SLIDE_SPEED * mult
-		elif Input.is_action_pressed("faster"):
+		elif _pressed("faster"):
 			target = MAX_SPEED * mult
-		elif Input.is_action_pressed("slower"):
+		elif _pressed("slower"):
 			target = MIN_SPEED
 		if slow_count > 0:
 			target *= 0.45
@@ -474,7 +513,11 @@ func _update_pose() -> void:
 # --- Obstacles bas -----------------------------------------------------------
 
 func _ray(from: Vector2, to: Vector2) -> Dictionary:
-	var q := PhysicsRayQueryParameters2D.create(from, to, collision_mask, [get_rid()])
+	var exclude: Array[RID] = [get_rid()]
+	for r: CollisionObject2D in get_tree().get_nodes_in_group("racer"):
+		if r != self:
+			exclude.append(r.get_rid())
+	var q := PhysicsRayQueryParameters2D.create(from, to, collision_mask, exclude)
 	return get_world_2d().direct_space_state.intersect_ray(q)
 
 
@@ -486,7 +529,7 @@ func _probe_front() -> Dictionary:
 	if hit.is_empty() or hit.normal.x > -0.8:
 		return {}
 	var x: float = hit.position.x + 6.0
-	var top := _ray(Vector2(x, feet - 150.0), Vector2(x, feet))
+	var top := _ray(Vector2(x, feet - 420.0), Vector2(x, feet))
 	if top.is_empty():
 		return {}
 	return {"gap": hit.position.x - (global_position.x + 20.0), "height": feet - top.position.y}
@@ -572,7 +615,7 @@ func _hang_update(delta: float) -> void:
 	_hang_t += delta
 	var t := _hang_t - HANG_WAIT
 	if t < 0.0:
-		if Input.is_action_pressed("slide"):
+		if _pressed("slide"):
 			_hang = false
 			_ledge_cool = 0.4
 			return
@@ -601,7 +644,7 @@ func _zipline(delta: float) -> void:
 	_zip_p = _zip_p.move_toward(_zip_to, ZIP_SPEED * delta)
 	position = _zip_p + ZIP_HANG
 	_rig.set_pose("zip", 0.0, 0.0)
-	var jumped := Input.is_action_just_pressed("jump")
+	var jumped := _just_pressed("jump")
 	if jumped or _zip_p.is_equal_approx(_zip_to):
 		_zip_active = false
 		_zip_cool = 0.5
@@ -614,14 +657,14 @@ func _zipline(delta: float) -> void:
 func _swing_update(delta: float) -> void:
 	_swing_t += delta
 	_swing_w -= GRAVITY / _swing_len * sin(_swing_th) * delta
-	if Input.is_action_pressed("faster"):
+	if _pressed("faster"):
 		_swing_w += signf(_swing_w) * 1.2 * delta
 	_swing_w *= 1.0 - 0.15 * delta
 	_swing_th += _swing_w * delta
 	var hand := _swing_anchor + Vector2(sin(_swing_th), cos(_swing_th)) * _swing_len
 	position = hand + ZIP_HANG
 	_rig.set_pose("zip", 0.0, 0.0)
-	var jumped := Input.is_action_just_pressed("jump")
+	var jumped := _just_pressed("jump")
 	if jumped or _swing_t > 4.0:
 		_swing = false
 		_zip_cool = 0.5
@@ -640,14 +683,14 @@ func _climb() -> void:
 		_climbing = false
 		velocity = Vector2(RUN_SPEED, -300.0)
 		return
-	if Input.is_action_pressed("faster"):
+	if _pressed("faster"):
 		_climbing = false
 		velocity = Vector2(RUN_SPEED, -200.0)
 		return
-	velocity = Vector2(0.0, -Input.get_axis("slide", "jump") * CLIMB_SPEED)
+	velocity = Vector2(0.0, -_axis("slide", "jump") * CLIMB_SPEED)
 	move_and_slide()
 	_rig.set_pose("climb", absf(velocity.y), 0.0)
-	if is_on_floor() and velocity.y >= 0.0 and Input.is_action_pressed("slide"):
+	if is_on_floor() and velocity.y >= 0.0 and _pressed("slide"):
 		_climbing = false
 
 
@@ -673,6 +716,22 @@ func _can_stand() -> bool:
 func _set_hitbox(size: Vector2) -> void:
 	(_shape.shape as RectangleShape2D).size = size
 	_shape.position.y = (STAND_SIZE.y - size.y) * 0.5
+
+
+func _pressed(action: String) -> bool:
+	return brain.pressed(action) if brain else Input.is_action_pressed(action)
+
+
+func _just_pressed(action: String) -> bool:
+	return brain.just_pressed(action) if brain else Input.is_action_just_pressed(action)
+
+
+func _just_released(action: String) -> bool:
+	return brain.just_released(action) if brain else Input.is_action_just_released(action)
+
+
+func _axis(negative: String, positive: String) -> float:
+	return float(_pressed(positive)) - float(_pressed(negative))
 
 
 func _ensure_action(action: String, keys: Array) -> void:

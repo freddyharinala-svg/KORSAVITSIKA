@@ -22,7 +22,7 @@ func _ready() -> void:
 
 
 func _on_body_entered(body: Node2D) -> void:
-	if "coins" in body:
+	if "coins" in body and not body.is_ai:
 		body.coins += 1
 		_sparkle()
 		queue_free()

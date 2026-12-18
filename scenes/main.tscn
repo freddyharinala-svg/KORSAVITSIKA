@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://scripts/touch_controls.gd" id="4"]
 
 [ext_resource type="Script" path="res://scripts/decor/decor.gd" id="5"]
+[ext_resource type="Script" path="res://scripts/race_manager.gd" id="9"]
 
 [ext_resource type="Script" path="res://scripts/decor/street_lights.gd" id="6"]
 
@@ -24,6 +25,9 @@ script = ExtResource("6")
 
 [node name="Player" parent="." instance=ExtResource("2")]
 position = Vector2(100, -50)
+
+[node name="RaceManager" type="Node" parent="."]
+script = ExtResource("9")
 
 [node name="Hud" type="CanvasLayer" parent="."]
 script = ExtResource("3")
