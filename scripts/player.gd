@@ -95,6 +95,7 @@ var _zip_p := Vector2.ZERO
 var _zip_to := Vector2.ZERO
 var _zip_cool := 0.0
 var _vault_active := false
+var _vault_launch_speed := 1.0
 var _stumble_t := 0.0
 var _roll_buf := 0.0
 var _was_floor := true
@@ -406,7 +407,8 @@ func _physics_process(delta: float) -> void:
 		if _sliding and _can_stand():
 			_end_slide()
 		move_and_slide()
-		_rig.set_pose("idle" if not _sliding else "slide", 0.0, 0.0)
+		_rig.terrain_angle = atan2(get_floor_normal().x, -get_floor_normal().y) if is_on_floor() else 0.0
+		_rig.set_pose("slide" if _sliding else ("ready" if frozen else "idle"), 0.0, 0.0)
 		_update_fx(delta)
 		return
 	if brain:
@@ -592,29 +594,39 @@ func _on_safe_ground() -> bool:
 
 func _update_pose() -> void:
 	_dust.emitting = is_on_floor() and absf(velocity.x) > 200.0 and not finished
-	_rig.terrain_angle = slope_angle if is_on_floor() else 0.0
+	_rig.terrain_angle = atan2(get_floor_normal().x, -get_floor_normal().y) if is_on_floor() else 0.0
 	var st := "run"
+	var progress := 0.0
 	if finished and absf(velocity.x) < 30.0:
 		st = "idle"
-	elif _rolling:
+	elif _rolling and _slide_t > 0.0:
 		st = "roll"
+		progress = 1.0 - clampf(_slide_t / ROLL_TIME, 0.0, 1.0)
 	elif _sliding:
 		st = "slide"
+		progress = 1.0 - clampf(_slide_t / SLIDE_TIME, 0.0, 1.0)
 	elif not is_on_floor():
 		if _trick_t > 0.0:
-			_rig.set_pose("trick", 0.0, 1.0 - _trick_t / TRICK_TIME)
-			return
+			st = "trick"
+			progress = 1.0 - _trick_t / TRICK_TIME
 		elif _vault_active:
 			st = "vault"
+			progress = clampf(0.5 + velocity.y / (2.0 * _vault_launch_speed), 0.0, 1.0)
 		elif is_on_wall() and _wall_lock <= 0.0:
 			st = "wall"
+			progress = clampf(_wall_run_t / WALL_RUN_TIME, 0.0, 1.0) if velocity.y < 0.0 else 0.0
 		elif velocity.y < 0.0:
 			st = "jump"
+			progress = clampf(1.0 - absf(velocity.y) / absf(JUMP_VELOCITY), 0.0, 1.0)
 		else:
 			st = "fall"
+			progress = clampf(velocity.y / HARD_FALL, 0.0, 1.0)
 	elif _stumble_t > 0.0:
 		st = "stumble"
-	_rig.set_pose(st, absf(velocity.x), _slide_t)
+		progress = 1.0 - clampf(_stumble_t / STUMBLE_TIME, 0.0, 1.0)
+	elif absf(velocity.x) < 30.0:
+		st = "idle"
+	_rig.set_pose(st, absf(get_real_velocity().x), progress)
 
 
 # --- Obstacles bas -----------------------------------------------------------
@@ -645,6 +657,7 @@ func _probe_front() -> Dictionary:
 func _vault(height: float, clean: bool) -> void:
 	_vault_active = true
 	velocity.y = -sqrt(2.0 * GRAVITY * (height + 28.0))
+	_vault_launch_speed = maxf(absf(velocity.y), 1.0)
 	if clean:
 		velocity.x = maxf(velocity.x, RUN_SPEED * 1.05)
 		_add_flow(10)
@@ -745,7 +758,7 @@ func _hang_update(delta: float) -> void:
 	var up_s := clampf(s / 0.65, 0.0, 1.0)
 	var fwd_s := clampf((s - 0.65) / 0.35, 0.0, 1.0)
 	position = Vector2(lerpf(_hang_from.x, _hang_to.x, fwd_s), lerpf(_hang_from.y, _hang_to.y, up_s * up_s * (3.0 - 2.0 * up_s)))
-	_rig.set_pose("mantle", 0.0, 0.0)
+	_rig.set_pose("mantle", 0.0, s)
 
 
 # --- Tyrolienne, échelle, glissade -------------------------------------------
@@ -754,7 +767,7 @@ func _zipline(delta: float) -> void:
 	var dir := (_zip_to - _zip_p).normalized()
 	_zip_p = _zip_p.move_toward(_zip_to, ZIP_SPEED * delta)
 	position = _zip_p + ZIP_HANG
-	_rig.set_pose("zip", 0.0, 0.0)
+	_rig.set_pose("zip", ZIP_SPEED, 0.0)
 	var jumped := _just_pressed("jump")
 	if jumped or _zip_p.is_equal_approx(_zip_to):
 		_zip_active = false
@@ -774,7 +787,7 @@ func _swing_update(delta: float) -> void:
 	_swing_th += _swing_w * delta
 	var hand := _swing_anchor + Vector2(sin(_swing_th), cos(_swing_th)) * _swing_len
 	position = hand + ZIP_HANG
-	_rig.set_pose("zip", 0.0, 0.0)
+	_rig.set_pose("zip", absf(_swing_w * _swing_len), 0.0)
 	var jumped := _just_pressed("jump")
 	if jumped or _swing_t > 4.0:
 		_swing = false

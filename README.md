@@ -34,6 +34,7 @@ récompensent le joueur. Les obstacles ralentissent sans remettre le chrono à z
 
 - `scripts/track/downhill_track.gd` : profil du relief, collision, obstacles et secteurs.
 - `scripts/player.gd` : physique, parkour, inertie et récupération.
+- `scripts/runner_rig.gd` : silhouette à capuche originale, squelette procédural, appuis de course et poses de parkour. F2 : contraste silhouette.
 - `scripts/ai_brain.gd` : adversaires locaux soumis à la même physique.
 - `scripts/hud.gd` et `scripts/touch_controls.gd` : interface et commandes.
 
