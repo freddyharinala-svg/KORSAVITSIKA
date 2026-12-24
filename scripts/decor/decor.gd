@@ -4,6 +4,8 @@ extends Node
 
 const LayerDraw := preload("res://scripts/decor/layer_draw.gd")
 
+@export var descent_mode := false
+
 
 func _ready() -> void:
 	_sky()
@@ -13,7 +15,7 @@ func _ready() -> void:
 	# Photos libres d'Antananarivo (voir assets/CREDITS.md), passées en nuit.
 	_add_photo(pb, "res://assets/backgrounds/city_night.jpg", 0.08, 0.9, 40.0)
 	_add_photo(pb, "res://assets/backgrounds/rova_hill_night.webp", 0.22, 0.8, 90.0)
-	_add_layer(pb, "near", Vector2(0.6, 1.0), 1600.0)
+	_add_layer(pb, "near", Vector2(0.6, 0.035 if descent_mode else 1.0), 1600.0)
 
 
 func _vignette() -> void:
@@ -68,7 +70,7 @@ func _sky() -> void:
 func _add_photo(pb: ParallaxBackground, path: String, motion_x: float, scale: float, bottom_y: float) -> void:
 	var tex: Texture2D = load(path)
 	var layer := ParallaxLayer.new()
-	layer.motion_scale = Vector2(motion_x, 1.0)
+	layer.motion_scale = Vector2(motion_x, 0.015 if descent_mode else 1.0)
 	layer.motion_mirroring = Vector2(tex.get_width() * scale, 0.0)
 	pb.add_child(layer)
 	var spr := Sprite2D.new()

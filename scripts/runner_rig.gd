@@ -32,6 +32,7 @@ class Shape:
 			main.polygon = p
 			rim.polygon = p
 
+var terrain_angle := 0.0
 var _state := "idle"
 var _speed := 0.0
 var _phase := 0.0
@@ -169,7 +170,7 @@ func _goal() -> Array:
 			var tb := sin(p + PI) * 0.95
 			var uf := sin(p + PI) * 0.9
 			var ub := sin(p) * 0.9
-			var lean := 0.22 + clampf((_speed - 420.0) / 1200.0, -0.1, 0.25)
+			var lean := 0.22 + clampf((_speed - 420.0) / 1500.0, -0.1, 0.32) + terrain_angle * 0.28
 			return [lean, tf, tf - fl_f, tb, tb - fl_b, uf, uf + 1.3, ub, ub + 1.3, -absf(sin(p)) * 3.0]
 		"jump":
 			return [0.15, 1.1, 0.1, -0.5, -1.5, 2.3, 2.0, -0.8, -0.4, 0.0]
@@ -211,7 +212,7 @@ func _goal() -> Array:
 func _process(delta: float) -> void:
 	_time += delta
 	if _state == "run":
-		_phase += delta * (_speed / 420.0) * 14.0
+		_phase += delta * clampf(_speed / 420.0, 0.15, 1.85) * 14.0
 	elif _state == "wall":
 		_phase += delta * 12.0
 	elif _state == "climb":
@@ -226,7 +227,7 @@ func _process(delta: float) -> void:
 		position = Vector2.ZERO
 	else:
 		_roll_angle = 0.0
-		rotation = 0.0
+		rotation = lerp_angle(rotation, terrain_angle * 0.62 if _state in ["run", "slide", "stumble"] else 0.0, 1.0 - exp(-delta * 14.0))
 		position = Vector2.ZERO
 	var goal := _goal()
 	var w := 1.0 - exp(-delta * 22.0)

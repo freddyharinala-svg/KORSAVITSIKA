@@ -36,4 +36,4 @@ func _on_enter(body: Node2D) -> void:
 
 func _on_exit(body: Node2D) -> void:
 	if "slow_count" in body:
-		body.slow_count -= 1
+		body.slow_count = maxi(body.slow_count - 1, 0)

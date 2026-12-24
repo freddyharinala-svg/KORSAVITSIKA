@@ -27,5 +27,5 @@ func _ready() -> void:
 
 
 func _on_body_entered(body: Node2D) -> void:
-	if "finished" in body:
-		body.finished = true
+	if body.has_method("finish_race"):
+		body.finish_race()
