@@ -1,12 +1,18 @@
 extends CharacterBody2D
-## Coureur style Vector : course auto, mouvements contextuels (saut d'obstacle, rebord, roulade),
-## glissade, wall run / wall jump, échelle, tyrolienne.
+## Coureur de parkour : inertie liée au relief, course, sauts contextuels,
+## glissade, roulade, franchissements, échelle et tyrolienne.
 
 const RUN_SPEED := 420.0
 const MIN_SPEED := 200.0
-const MAX_SPEED := 620.0
-const SLIDE_SPEED := 560.0
-const ACCEL := 1200.0
+const MAX_SPEED := 640.0
+const SLIDE_SPEED := 500.0
+const ABS_MAX_SPEED := 1050.0
+const ACCEL := 780.0
+const BRAKE_ACCEL := 1700.0
+const MAX_MOMENTUM := 340.0
+const SLOPE_ACCEL := 720.0
+const MOMENTUM_DECAY := 92.0
+const PIXELS_PER_METER := 60.0
 const JUMP_VELOCITY := -720.0
 const GRAVITY := 1900.0
 const COYOTE_TIME := 0.1
@@ -67,6 +73,11 @@ var finish_time := -1.0
 var brain: RefCounted
 var slow_count := 0
 var score := 0
+var slope_angle := 0.0
+var downhill_momentum := 0.0
+var top_speed_kmh := 0.0
+var _recovery_t := 0.0
+var _track: Node
 
 var _coyote := 0.0
 var _buffer := 0.0
@@ -84,6 +95,7 @@ var _zip_p := Vector2.ZERO
 var _zip_to := Vector2.ZERO
 var _zip_cool := 0.0
 var _vault_active := false
+var _vault_launch_speed := 1.0
 var _stumble_t := 0.0
 var _roll_buf := 0.0
 var _was_floor := true
@@ -116,6 +128,9 @@ var _swing_t := 0.0
 
 
 func _ready() -> void:
+	# Chaque coureur a sa propre forme : une glissade ne modifie pas les autres.
+	_shape.shape = _shape.shape.duplicate()
+	_track = get_tree().get_first_node_in_group("downhill_track")
 	add_to_group("player")
 	add_to_group("racer")
 	if is_ai:
@@ -131,7 +146,7 @@ func _ready() -> void:
 		add_child(lbl)
 	else:
 		add_to_group("local_player")
-	_spawn = position
+	_spawn = global_position
 	_build_fx()
 	_ensure_action("jump", [KEY_SPACE, KEY_UP, KEY_W])
 	_ensure_action("slide", [KEY_DOWN, KEY_S, KEY_CTRL])
@@ -150,12 +165,12 @@ func _build_fx() -> void:
 	add_child(_blob)
 	move_child(_blob, 0)
 	# Poussière : en courant, et en rafale à la réception.
-	_dust = _make_dust(10, false)
-	_burst = _make_dust(12, true)
+	_dust = _make_dust(6 if is_ai else 15, false)
+	_burst = _make_dust(8 if is_ai else 18, true)
 	# Étincelles : boost et grand élan.
 	_sparks = CPUParticles2D.new()
 	_sparks.texture = load("res://assets/particles/spark_01.png")
-	_sparks.amount = 16
+	_sparks.amount = 6 if is_ai else 20
 	_sparks.lifetime = 0.4
 	_sparks.local_coords = false
 	_sparks.position = Vector2(-10.0, 10.0)
@@ -176,7 +191,9 @@ func _build_fx() -> void:
 	_sparks.material = add
 	_sparks.emitting = false
 	add_child(_sparks)
-	# Lueur douce autour du coureur (jamais invisible dans les zones sombres).
+	# Les adversaires partagent l'éclairage du décor, plus léger sur Android.
+	if is_ai:
+		return
 	var light := PointLight2D.new()
 	light.texture = LightTex.radial(256)
 	light.texture_scale = 1.4
@@ -217,13 +234,16 @@ func _make_dust(amount: int, one_shot: bool) -> CPUParticles2D:
 
 
 func _update_fx(delta: float) -> void:
-	# Caméra : tremblement, léger recul quand on va vite.
-	_shake = move_toward(_shake, 0.0, 30.0 * delta)
-	_camera.offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake
-	var spd := clampf((absf(velocity.x) - RUN_SPEED) / (MAX_SPEED * BOOST_MULT - RUN_SPEED), 0.0, 1.0)
-	var k := 1.0 - exp(-delta * 3.0)
-	_camera.zoom = _camera.zoom.lerp(Vector2.ONE * lerpf(1.0, 0.9, spd), k)
-	_camera.position.x = lerpf(_camera.position.x, 250.0 + spd * 60.0, k)
+	# Suivre la descente sans limite verticale ; anticiper le terrain à haute vitesse.
+	var spd := clampf((absf(velocity.x) - RUN_SPEED) / (ABS_MAX_SPEED - RUN_SPEED), 0.0, 1.0)
+	if not is_ai:
+		_shake = move_toward(_shake, 0.0, 30.0 * delta)
+		_camera.offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake
+		var k := 1.0 - exp(-delta * 3.0)
+		_camera.zoom = _camera.zoom.lerp(Vector2.ONE * lerpf(1.0, 0.83, spd), k)
+		_camera.position.x = lerpf(_camera.position.x, 250.0 + spd * 115.0, k)
+		var preview_angle: float = _track.slope_at(global_position.x + 260.0) if _track else slope_angle
+		_camera.position.y = lerpf(_camera.position.y, -75.0 + maxf(preview_angle, 0.0) * 240.0, k)
 	# Ombre au sol.
 	var hit := _ray(global_position, global_position + Vector2(0.0, 400.0))
 	if hit.is_empty():
@@ -235,17 +255,20 @@ func _update_fx(delta: float) -> void:
 		_blob.scale = Vector2(0.9, 0.18) * lerpf(1.0, 0.5, clampf(d / 400.0, 0.0, 1.0))
 		_blob.modulate.a = 0.55 * (1.0 - clampf(d / 400.0, 0.0, 1.0))
 	_dust.emitting = false
-	_sparks.emitting = _boost_t > 0.0 or flow >= 3
+	_sparks.emitting = not finished and (_boost_t > 0.0 or flow >= 3 or downhill_momentum > 245.0)
 
 
 ## Éclaboussure à l'entrée dans l'eau : l'élan retombe.
 func splash() -> void:
+	downhill_momentum *= 0.25
 	_break_flow()
 	_boost_t = 0.0
 	_shake = maxf(_shake, 3.0)
 
 
 func boost(duration: float) -> void:
+	if finished:
+		return
 	_boost_t = maxf(_boost_t, duration)
 
 
@@ -260,7 +283,7 @@ func _break_flow() -> void:
 
 
 func start_swing(rope: Node, anchor: Vector2, length: float) -> bool:
-	if _zip_active or _climbing or _hang or _swing or _zip_cool > 0.0:
+	if finished or _zip_active or _climbing or _hang or _swing or _zip_cool > 0.0:
 		return false
 	_end_slide()
 	_trick_t = 0.0
@@ -278,7 +301,7 @@ func start_swing(rope: Node, anchor: Vector2, length: float) -> bool:
 
 
 func start_zipline(from: Vector2, to: Vector2) -> void:
-	if _zip_active or _climbing or _hang or _swing or _zip_cool > 0.0:
+	if finished or _zip_active or _climbing or _hang or _swing or _zip_cool > 0.0:
 		return
 	_trick_t = 0.0
 	_trick_done = false
@@ -289,46 +312,109 @@ func start_zipline(from: Vector2, to: Vector2) -> void:
 	velocity = Vector2.ZERO
 
 
-func die() -> void:
+## Obstacle touché : ralentissement local, sans téléportation ni remise à zéro du chrono.
+func hit_obstacle() -> void:
+	if finished or frozen or _recovery_t > 0.0:
+		return
+	_recovery_t = 0.85
+	_stumble_t = 0.72
+	velocity.x *= 0.38
+	downhill_momentum = 0.0
+	_boost_t = 0.0
+	_break_flow()
+	_shake = maxf(_shake, 5.0)
+
+
+func speed_kmh() -> float:
+	var horizontal := absf(get_real_velocity().x)
+	if finished or frozen:
+		horizontal = 0.0
+	elif _zip_active:
+		horizontal = absf((_zip_to - _zip_p).normalized().x) * ZIP_SPEED
+	elif _swing:
+		horizontal = absf(cos(_swing_th) * _swing_w * _swing_len)
+	return horizontal / PIXELS_PER_METER * 3.6
+
+
+func finish_race() -> void:
+	if finished or frozen:
+		return
+	finish_time = race_t
+	finished = true
+	downhill_momentum = 0.0
+	_boost_t = 0.0
+	velocity.x = 0.0
+	_trick_t = 0.0
+	_trick_done = false
 	if _swing and _swing_rope:
 		_swing_rope.release()
 	_swing = false
+	_swing_rope = null
+	_zip_active = false
+	_hang = false
+	_climbing = false
+
+
+## Récupération exceptionnelle si le coureur sort du terrain.
+func die() -> void:
+	if finished:
+		return
+	if _swing and _swing_rope:
+		_swing_rope.release()
+	_swing = false
+	_swing_rope = null
 	_trick_t = 0.0
 	_trick_done = false
-	flow = 0
+	_break_flow()
 	_zip_active = false
 	_hang = false
 	_vault_active = false
-	_stumble_t = 0.0
-	finished = false
 	_boost_t = 0.0
+	downhill_momentum = 0.0
 	_end_slide()
 	_climbing = false
-	# Course : on repart du dernier sol sûr (environ 1 s en arrière), pas du départ du niveau.
-	position = _safe_hist[0] if not _safe_hist.is_empty() else _spawn
+	# Dernier sol sûr proche, ou point situé dans le même secteur, jamais départ forcé.
+	if not _safe_hist.is_empty():
+		global_position = _safe_hist[-1] + Vector2(0.0, -4.0)
+	elif _track:
+		var x: float = clampf(global_position.x - 70.0, _track.START_X, _track.FINISH_X - 50.0)
+		global_position = Vector2(x, _track.ground_y(x) - 45.0)
+	else:
+		global_position = _spawn
 	_safe_hist.clear()
 	velocity = Vector2.ZERO
+	_stumble_t = 0.7
+	_recovery_t = 0.85
+	_buffer = 0.0
+	_coyote = 0.0
+	_was_floor = false
 	_wall_run_t = WALL_RUN_TIME
-	_camera.reset_smoothing()
+	if not is_ai:
+		_camera.reset_smoothing()
 
 
 func _physics_process(delta: float) -> void:
-	if brain:
-		brain.think(self, delta)
-	if position.y > FALL_LIMIT:
+	var limit: float = _track.ground_y(global_position.x) + 550.0 if _track else FALL_LIMIT
+	if global_position.y > limit and not finished:
 		die()
 		return
-	if frozen:
+	if frozen or finished:
 		velocity.x = 0.0
-		velocity.y += GRAVITY * delta
+		if not is_on_floor():
+			velocity.y += GRAVITY * delta
+		else:
+			velocity.y = 0.0
+		if _sliding and _can_stand():
+			_end_slide()
 		move_and_slide()
-		_rig.set_pose("idle", 0.0, 0.0)
+		_rig.terrain_angle = atan2(get_floor_normal().x, -get_floor_normal().y) if is_on_floor() else 0.0
+		_rig.set_pose("slide" if _sliding else ("ready" if frozen else "idle"), 0.0, 0.0)
 		_update_fx(delta)
 		return
-	if not finished:
-		race_t += delta
-	elif finish_time < 0.0:
-		finish_time = race_t
+	if brain:
+		brain.think(self, delta)
+	race_t += delta
+	_recovery_t = maxf(_recovery_t - delta, 0.0)
 
 	_update_fx(delta)
 	_boost_t = maxf(_boost_t - delta, 0.0)
@@ -362,6 +448,8 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var on_floor := is_on_floor()
+	slope_angle = atan2(get_floor_normal().x, -get_floor_normal().y) if on_floor else 0.0
+	_update_momentum(delta, on_floor)
 	if on_floor and not _was_floor:
 		_on_land(_vy_pre)
 	_was_floor = on_floor
@@ -392,7 +480,8 @@ func _physics_process(delta: float) -> void:
 			_roll_buf = ROLL_WINDOW
 	if _sliding:
 		_slide_t -= delta
-		if (_slide_t <= 0.0 or not on_floor) and _can_stand():
+		var held_slide := _pressed("slide") and not _rolling and on_floor
+		if ((_slide_t <= 0.0 and not held_slide) or not on_floor) and _can_stand():
 			_end_slide()
 
 	if not on_floor:
@@ -430,7 +519,7 @@ func _physics_process(delta: float) -> void:
 	if _buffer > 0.0:
 		if _coyote > 0.0 and not (vaultable and not _vault_active) and (not _sliding or _can_stand()):
 			_end_slide()
-			velocity.y = JUMP_VELOCITY
+			velocity.y = JUMP_VELOCITY - minf(downhill_momentum * 0.20, 65.0)
 			_buffer = 0.0
 			_coyote = 0.0
 		elif on_wall:
@@ -454,24 +543,43 @@ func _physics_process(delta: float) -> void:
 
 	if _wall_lock <= 0.0:
 		var mult := (BOOST_MULT if _boost_t > 0.0 else 1.0) * (1.0 + FLOW_STEP * flow)
-		var target := RUN_SPEED * mult
-		if finished:
-			target = 0.0
-		elif _stumble_t > 0.0:
-			target = RUN_SPEED * 0.4
-		elif _sliding:
-			target = SLIDE_SPEED * mult
-		elif _pressed("faster"):
-			target = MAX_SPEED * mult
-		elif _pressed("slower"):
+		var target := RUN_SPEED
+		if _pressed("slower"):
 			target = MIN_SPEED
+		elif _sliding:
+			target = SLIDE_SPEED if slope_angle > 0.04 or _rolling else RUN_SPEED * 0.82
+		elif _pressed("faster"):
+			target = MAX_SPEED
+		target = minf(target * mult + downhill_momentum, ABS_MAX_SPEED)
+		var accel := ACCEL if on_floor else ACCEL * 0.33
+		if _pressed("slower"):
+			target = MIN_SPEED
+			accel = BRAKE_ACCEL
+		elif _stumble_t > 0.0:
+			target = RUN_SPEED * 0.42
+			accel = BRAKE_ACCEL
 		if slow_count > 0:
-			target *= 0.45
-		velocity.x = move_toward(velocity.x, target, ACCEL * delta)
+			target *= 0.42
+			accel = BRAKE_ACCEL
+		velocity.x = move_toward(velocity.x, target, accel * delta)
 
 	_vy_pre = velocity.y
 	move_and_slide()
+	top_speed_kmh = maxf(top_speed_kmh, speed_kmh())
 	_update_pose()
+
+
+## L'accélération vient de la pente du sol sur lequel le coureur se trouve.
+## L'élan acquis persiste en l'air et s'estompe progressivement sur le plat.
+func _update_momentum(delta: float, on_floor: bool) -> void:
+	if _pressed("slower") or slow_count > 0 or _stumble_t > 0.0:
+		downhill_momentum = move_toward(downhill_momentum, 0.0, BRAKE_ACCEL * delta)
+	elif on_floor and slope_angle > 0.035:
+		var gain := sin(slope_angle) * SLOPE_ACCEL * (1.25 if _sliding else 1.0)
+		downhill_momentum = minf(downhill_momentum + gain * delta, MAX_MOMENTUM)
+	elif on_floor:
+		var loss := MOMENTUM_DECAY + maxf(-sin(slope_angle), 0.0) * SLOPE_ACCEL
+		downhill_momentum = move_toward(downhill_momentum, 0.0, loss * delta)
 
 
 ## Sol fixe (pas une plateforme mobile ni fragile) sur lequel on peut être remis après une chute.
@@ -486,28 +594,39 @@ func _on_safe_ground() -> bool:
 
 func _update_pose() -> void:
 	_dust.emitting = is_on_floor() and absf(velocity.x) > 200.0 and not finished
+	_rig.terrain_angle = atan2(get_floor_normal().x, -get_floor_normal().y) if is_on_floor() else 0.0
 	var st := "run"
+	var progress := 0.0
 	if finished and absf(velocity.x) < 30.0:
 		st = "idle"
-	elif _rolling:
+	elif _rolling and _slide_t > 0.0:
 		st = "roll"
+		progress = 1.0 - clampf(_slide_t / ROLL_TIME, 0.0, 1.0)
 	elif _sliding:
 		st = "slide"
+		progress = 1.0 - clampf(_slide_t / SLIDE_TIME, 0.0, 1.0)
 	elif not is_on_floor():
 		if _trick_t > 0.0:
-			_rig.set_pose("trick", 0.0, 1.0 - _trick_t / TRICK_TIME)
-			return
+			st = "trick"
+			progress = 1.0 - _trick_t / TRICK_TIME
 		elif _vault_active:
 			st = "vault"
+			progress = clampf(0.5 + velocity.y / (2.0 * _vault_launch_speed), 0.0, 1.0)
 		elif is_on_wall() and _wall_lock <= 0.0:
 			st = "wall"
+			progress = clampf(_wall_run_t / WALL_RUN_TIME, 0.0, 1.0) if velocity.y < 0.0 else 0.0
 		elif velocity.y < 0.0:
 			st = "jump"
+			progress = clampf(1.0 - absf(velocity.y) / absf(JUMP_VELOCITY), 0.0, 1.0)
 		else:
 			st = "fall"
+			progress = clampf(velocity.y / HARD_FALL, 0.0, 1.0)
 	elif _stumble_t > 0.0:
 		st = "stumble"
-	_rig.set_pose(st, absf(velocity.x), _slide_t)
+		progress = 1.0 - clampf(_stumble_t / STUMBLE_TIME, 0.0, 1.0)
+	elif absf(velocity.x) < 30.0:
+		st = "idle"
+	_rig.set_pose(st, absf(get_real_velocity().x), progress)
 
 
 # --- Obstacles bas -----------------------------------------------------------
@@ -538,12 +657,14 @@ func _probe_front() -> Dictionary:
 func _vault(height: float, clean: bool) -> void:
 	_vault_active = true
 	velocity.y = -sqrt(2.0 * GRAVITY * (height + 28.0))
+	_vault_launch_speed = maxf(absf(velocity.y), 1.0)
 	if clean:
 		velocity.x = maxf(velocity.x, RUN_SPEED * 1.05)
 		_add_flow(10)
 	else:
 		velocity.x = RUN_SPEED * 0.5
 		_stumble_t = STUMBLE_TIME
+		downhill_momentum *= 0.4
 		_shake = maxf(_shake, 4.0)
 		_break_flow()
 	_buffer = 0.0
@@ -568,6 +689,7 @@ func _on_land(impact: float) -> void:
 		_trick_done = false
 		_stumble_t = STUMBLE_TIME
 		velocity.x *= 0.5
+		downhill_momentum *= 0.3
 		_break_flow()
 		return
 	if _trick_done:
@@ -577,10 +699,12 @@ func _on_land(impact: float) -> void:
 	if _roll_buf > 0.0 and impact > ROLL_MIN:
 		_roll_buf = 0.0
 		_start_slide(true)
+		downhill_momentum = minf(downhill_momentum + 80.0, MAX_MOMENTUM)
 		_add_flow(20)
 	elif impact >= HARD_FALL:
 		_stumble_t = STUMBLE_TIME
 		velocity.x *= 0.35
+		downhill_momentum *= 0.25
 		_break_flow()
 
 
@@ -634,7 +758,7 @@ func _hang_update(delta: float) -> void:
 	var up_s := clampf(s / 0.65, 0.0, 1.0)
 	var fwd_s := clampf((s - 0.65) / 0.35, 0.0, 1.0)
 	position = Vector2(lerpf(_hang_from.x, _hang_to.x, fwd_s), lerpf(_hang_from.y, _hang_to.y, up_s * up_s * (3.0 - 2.0 * up_s)))
-	_rig.set_pose("mantle", 0.0, 0.0)
+	_rig.set_pose("mantle", 0.0, s)
 
 
 # --- Tyrolienne, échelle, glissade -------------------------------------------
@@ -643,7 +767,7 @@ func _zipline(delta: float) -> void:
 	var dir := (_zip_to - _zip_p).normalized()
 	_zip_p = _zip_p.move_toward(_zip_to, ZIP_SPEED * delta)
 	position = _zip_p + ZIP_HANG
-	_rig.set_pose("zip", 0.0, 0.0)
+	_rig.set_pose("zip", ZIP_SPEED, 0.0)
 	var jumped := _just_pressed("jump")
 	if jumped or _zip_p.is_equal_approx(_zip_to):
 		_zip_active = false
@@ -663,7 +787,7 @@ func _swing_update(delta: float) -> void:
 	_swing_th += _swing_w * delta
 	var hand := _swing_anchor + Vector2(sin(_swing_th), cos(_swing_th)) * _swing_len
 	position = hand + ZIP_HANG
-	_rig.set_pose("zip", 0.0, 0.0)
+	_rig.set_pose("zip", absf(_swing_w * _swing_len), 0.0)
 	var jumped := _just_pressed("jump")
 	if jumped or _swing_t > 4.0:
 		_swing = false

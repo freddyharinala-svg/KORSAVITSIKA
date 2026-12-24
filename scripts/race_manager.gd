@@ -22,10 +22,12 @@ func _ready() -> void:
 
 func _setup() -> void:
 	var human := get_tree().get_first_node_in_group("local_player")
-	human.racer_name = NAMES[0]
+	if human == null:
+		return
+	human.racer_name = "Vous"
 	human.racer_color = COLORS[0]
 	human.frozen = true
-	for i in ai_count:
+	for i in clampi(ai_count, 0, NAMES.size() - 1):
 		var p: CharacterBody2D = PlayerScene.instantiate()
 		p.is_ai = true
 		p.racer_name = NAMES[i + 1]

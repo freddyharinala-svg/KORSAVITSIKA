@@ -1,329 +1,396 @@
 extends Node2D
-## Coureur réaliste dessiné par le code : proportions humaines, veste, casquette,
-## écharpe qui flotte, liseré de lumière. F2 : silhouette pure façon Vector.
-## Même interface que character_rig.gd (set_pose, land, set_silhouette).
+## Silhouette originale KORSAVITSIKA : tenue de course à capuche et bande de couleur.
+## Squelette 2D procédural, appuis au sol par cinématique inverse et poses contextuelles.
+## Aucun sprite ou cycle d'animation d'un jeu tiers n'est utilisé.
 
-@export var jacket := Color(0.78, 0.12, 0.16)
-@export var skin := Color(0.85, 0.66, 0.52)
-@export var pants := Color(0.1, 0.1, 0.15)
-@export var shoes := Color(0.88, 0.88, 0.9)
-@export var rim := Color(1.0, 0.62, 0.25)
+const LightTex := preload("res://scripts/decor/light_tex.gd")
 
-const THIGH := 18.0
-const SHIN := 17.5
-const ARM := 14.0
+@export var jacket := Color("#e65d55")
+@export var rim := Color("#c3d9ee")
+
+const THIGH := 21.0
+const SHIN := 20.0
+const ARM := 13.9
 const FOREARM := 13.0
-const TORSO := 25.0
-const HIP_Y := 2.5
-const SCARF_N := 7
-const SCARF_SEG := 5.0
+const TORSO := 24.0
+const FOOT_Y := 34.0
 
-class Shape:
-	var main: CanvasItem
-	var rim: CanvasItem
-	var base: Color
-	var back := false
+const DARK := Color("#0a101b")
+const SHADOW := Color("#131c2a")
+const FABRIC := Color("#223042")
+const PANEL := Color("#354456")
 
-	func set_pts(p: PackedVector2Array) -> void:
-		if main is Line2D:
-			main.points = p
-			rim.points = p
-		else:
-			main.polygon = p
-			rim.polygon = p
+# Format de pose : bassin, inclinaison, chevilles avant/arrière, mains avant/arrière,
+# inclinaison des semelles, tête, longueur du torse, sens des coudes.
+enum P { HIP, LEAN, FOOT_F, FOOT_B, HAND_F, HAND_B, TOE_F, TOE_B, HEAD, TORSO_LEN, ELBOW_F, ELBOW_B }
 
+var terrain_angle := 0.0
 var _state := "idle"
-var _speed := 0.0
-var _phase := 0.0
+var _age := 0.0
 var _time := 0.0
+var _phase := 0.0
+var _speed := 0.0
+var _display_speed := 0.0
 var _param := 0.0
-var _roll_angle := 0.0
 var _sil := false
-var _dip := 0.0
-# lean, cuisse av, tibia av, cuisse ar, tibia ar, bras av, avant-bras av, bras ar, avant-bras ar, décalage y
-var _cur: Array = [0.0, 0.1, 0.1, -0.1, -0.1, 0.15, 0.4, -0.15, 0.2, 0.0]
-
-var _shapes: Array[Shape] = []
-var _arm_b: Shape
-var _fore_b: Shape
-var _hand_b: Shape
-var _thigh_b: Shape
-var _shin_b: Shape
-var _shoe_b: Shape
-var _torso: Shape
-var _neck: Shape
-var _thigh_f: Shape
-var _shin_f: Shape
-var _shoe_f: Shape
-var _head: Shape
-var _cap: Shape
-var _scarf: Shape
-var _arm_f: Shape
-var _fore_f: Shape
-var _hand_f: Shape
-var _scarf_pts := PackedVector2Array()
+var _landing := 0.0
+var _pose: Array = []
 
 
 func _ready() -> void:
-	_arm_b = _make("line", jacket, true, 6.5, 5.5)
-	_fore_b = _make("line", jacket, true, 5.5, 4.0)
-	_hand_b = _make("poly", skin, true)
-	_thigh_b = _make("line", pants, true, 10.5, 7.5)
-	_shin_b = _make("line", pants, true, 7.5, 5.5)
-	_shoe_b = _make("poly", shoes, true)
-	_torso = _make("poly", jacket, false)
-	_neck = _make("line", skin, false, 4.5, 4.0)
-	_thigh_f = _make("line", pants, false, 10.5, 7.5)
-	_shin_f = _make("line", pants, false, 7.5, 5.5)
-	_shoe_f = _make("poly", shoes, false)
-	_head = _make("poly", skin, false)
-	_cap = _make("poly", jacket.darkened(0.25), false)
-	_scarf = _make("line", Color(0.95, 0.35, 0.2), false, 4.5, 1.5)
-	_arm_f = _make("line", jacket, false, 6.5, 5.5)
-	_fore_f = _make("line", jacket, false, 5.5, 4.0)
-	_hand_f = _make("poly", skin, false)
-	for i in SCARF_N:
-		_scarf_pts.append(Vector2.ZERO)
-	_apply_colors()
+	# Toujours lisible sur les fonds nocturnes. Le contour n'est pas tributaire d'un lampadaire.
+	material = LightTex.unshaded()
+	_pose = _idle_pose()
+	queue_redraw()
 
 
-func _make(kind: String, base: Color, back: bool, w0: float = 6.0, w1: float = 6.0) -> Shape:
-	var s := Shape.new()
-	s.base = base
-	s.back = back
-	if kind == "line":
-		var wmax := maxf(w0, w1)
-		s.rim = _line(wmax + 2.6, (w0 + 2.6) / (wmax + 2.6), (w1 + 2.6) / (wmax + 2.6))
-		s.rim.position = Vector2(1.3, -1.0)
-		s.main = _line(wmax, w0 / wmax, w1 / wmax)
-	else:
-		var r := Polygon2D.new()
-		r.position = Vector2(1.3, -1.0)
-		add_child(r)
-		s.rim = r
-		var m := Polygon2D.new()
-		add_child(m)
-		s.main = m
-	_shapes.append(s)
-	return s
-
-
-func _line(width: float, r0: float, r1: float) -> Line2D:
-	var l := Line2D.new()
-	l.width = width
-	var c := Curve.new()
-	c.add_point(Vector2(0.0, r0))
-	c.add_point(Vector2(1.0, r1))
-	l.width_curve = c
-	l.begin_cap_mode = Line2D.LINE_CAP_ROUND
-	l.end_cap_mode = Line2D.LINE_CAP_ROUND
-	l.joint_mode = Line2D.LINE_JOINT_ROUND
-	add_child(l)
-	return l
-
-
-## Silhouette pure (style Vector).
 func set_silhouette(on: bool) -> void:
 	_sil = on
-	_apply_colors()
-
-
-func _apply_colors() -> void:
-	var dark := Color(0.03, 0.03, 0.05)
-	var mid := Color(0.12, 0.11, 0.16)
-	for s in _shapes:
-		var col := s.base
-		if _sil:
-			col = mid if s.back else dark
-		elif s.back:
-			col = s.base.darkened(0.3)
-		_set_color(s.main, col)
-		_set_color(s.rim, Color(rim.r, rim.g, rim.b, 0.95 if _sil else 0.5))
-
-
-func _set_color(n: CanvasItem, c: Color) -> void:
-	if n is Line2D:
-		n.default_color = c
-	else:
-		n.color = c
+	queue_redraw()
 
 
 func set_pose(state: String, speed: float, timer: float = 0.0) -> void:
-	_state = state
-	_speed = speed
-	_param = timer
+	if state != _state:
+		# Démarrage sur un appui plutôt qu'au milieu d'une foulée.
+		if state == "run" and _state in ["idle", "ready", "land", "slide", "roll"]:
+			_phase = 0.0
+		_state = state
+		_age = 0.0
+	_speed = absf(speed)
+	_param = clampf(timer, 0.0, 1.0)
 
 
-## Compression des genoux à la réception d'une chute.
 func land(impact: float) -> void:
-	_dip = clampf(impact / 900.0, 0.0, 1.0) * 12.0
+	# Une compression qui se résorbe dans le mouvement suivant, pieds toujours ancrés.
+	_landing = clampf(impact / 1250.0, 0.12, 1.0)
+
+
+func _idle_pose() -> Array:
+	var breath := sin(_time * 3.0) * 0.6
+	return [Vector2(-2, -1 + breath), 0.06, Vector2(7, FOOT_Y), Vector2(-9, FOOT_Y),
+		Vector2(10, 2), Vector2(-11, 0), 0.0, 0.0, 0.0, TORSO, -1.0, -1.0]
+
+
+func _ready_pose() -> Array:
+	return [Vector2(-7, 6), 0.55, Vector2(13, FOOT_Y), Vector2(-18, FOOT_Y),
+		Vector2(-2, -3), Vector2(20, -12), 0.0, 0.18, -0.06, TORSO, -1.0, -1.0]
+
+
+## Contact puis balancement : l'appui recule régulièrement pendant que le pied libre se relève.
+## Le mouvement des jambes est calculé à partir de cibles, pas de deux rotations sinusoïdales.
+func _foot_cycle(t: float, reach: float, stance: float, lift: float) -> Vector3:
+	t = fposmod(t, 1.0)
+	if t < stance:
+		var s := t / stance
+		var pitch := lerpf(-0.08, 0.64, smoothstep(0.4, 1.0, s))
+		# La pointe pivote au moment de la poussée sans pénétrer visuellement le sol.
+		var sole_adjust := maxf(10.5 * sin(pitch) + 4.7 * cos(pitch) - 6.0, 0.0)
+		return Vector3(lerpf(reach, -reach, s), FOOT_Y - sole_adjust, pitch)
+	var s := (t - stance) / (1.0 - stance)
+	var x := lerpf(-reach, reach, smoothstep(0.0, 1.0, s))
+	var y := FOOT_Y - sin(s * PI) * lift
+	var pitch := lerpf(0.62, -0.10, s) - sin(s * PI) * 0.28
+	return Vector3(x, y, pitch)
+
+
+func _run_pose() -> Array:
+	var fast := clampf((_display_speed - 180.0) / 750.0, 0.0, 1.0)
+	var reach := lerpf(16.5, 26.5, fast)
+	var cycle_rate := lerpf(1.65, 3.7, fast)
+	# Ajustement de la phase de contact à la vitesse réelle, limité pour la lisibilité à l'écran.
+	var stance := clampf(2.0 * reach * cycle_rate / maxf(_display_speed, 160.0), 0.26, 0.48)
+	var a := _foot_cycle(_phase, reach, stance, lerpf(14.0, 29.0, fast))
+	var b := _foot_cycle(_phase + 0.5, reach, stance, lerpf(14.0, 29.0, fast))
+	var bob := cos(_phase * TAU * 2.0) * lerpf(1.2, 2.6, fast)
+	var hip := Vector2(-2.0 - fast * 1.4, 1.0 + bob + _landing * 7.0)
+	# Abaissement naturel du bassin lorsque l'appui est loin : pas de jambe qui s'étire.
+	for foot in [a, b]:
+		if foot.y > FOOT_Y - 5.0:
+			var dx: float = foot.x - hip.x
+			var available := sqrt(maxf(pow(THIGH + SHIN - 0.15, 2.0) - dx * dx, 1.0))
+			hip.y = maxf(hip.y, foot.y - available)
+	var lean := 0.18 + fast * 0.27 + maxf(terrain_angle, 0.0) * 0.20 + _landing * 0.12
+	var shoulder := hip + Vector2(sin(lean), -cos(lean)) * TORSO
+	# Bras opposés aux jambes : coudes fléchis avec poussée vers l'arrière.
+	var hand_a := shoulder + Vector2(-a.x * 0.72 + 5.0, 10.0 - absf(a.x) * 0.16)
+	var hand_b := shoulder + Vector2(-b.x * 0.72 + 5.0, 10.0 - absf(b.x) * 0.16)
+	return [hip, lean, Vector2(a.x, a.y), Vector2(b.x, b.y),
+		hand_a, hand_b, a.z, b.z, -0.12, TORSO, -1.0, -1.0]
+
+
+func _mix(a: Array, b: Array, t: float) -> Array:
+	var out: Array = []
+	for i in a.size():
+		if a[i] is Vector2:
+			out.append((a[i] as Vector2).lerp(b[i], t))
+		else:
+			out.append(lerpf(float(a[i]), float(b[i]), t))
+	return out
+
+
+func _three(a: Array, b: Array, c: Array, t: float, pivot: float = 0.46) -> Array:
+	if t <= pivot:
+		return _mix(a, b, smoothstep(0.0, pivot, t))
+	return _mix(b, c, smoothstep(pivot, 1.0, t))
 
 
 func _goal() -> Array:
-	var p := _phase
 	match _state:
+		"ready":
+			return _ready_pose()
 		"run":
-			var fl_f := 0.2 + 0.9 * maxf(0.0, cos(p))
-			var fl_b := 0.2 + 0.9 * maxf(0.0, cos(p + PI))
-			var tf := sin(p) * 0.95
-			var tb := sin(p + PI) * 0.95
-			var uf := sin(p + PI) * 0.9
-			var ub := sin(p) * 0.9
-			var lean := 0.22 + clampf((_speed - 420.0) / 1200.0, -0.1, 0.25)
-			return [lean, tf, tf - fl_f, tb, tb - fl_b, uf, uf + 1.3, ub, ub + 1.3, -absf(sin(p)) * 3.0]
+			return _run_pose()
 		"jump":
-			return [0.15, 1.1, 0.1, -0.5, -1.5, 2.3, 2.0, -0.8, -0.4, 0.0]
+			var launch := [Vector2(-3, 1), 0.35, Vector2(16, 22), Vector2(-20, 34),
+				Vector2(23, -24), Vector2(-14, -1), -0.20, 0.45, -0.12, TORSO, -1.0, -1.0]
+			var apex := [Vector2(-3, 0), 0.12, Vector2(22, 9), Vector2(-12, 27),
+				Vector2(16, -29), Vector2(-16, -6), 0.10, 0.60, -0.04, TORSO, -1.0, -1.0]
+			return _mix(launch, apex, smoothstep(0.0, 1.0, _param))
 		"fall":
-			return [0.05, 0.45, 0.2, -0.35, -0.6, 1.9, 2.0, -1.5, -1.7, 0.0]
+			var float_pose := [Vector2(-3, 0), 0.06, Vector2(21, 14), Vector2(-10, 31),
+				Vector2(24, -20), Vector2(-23, -13), 0.12, 0.40, -0.04, TORSO, -1.0, -1.0]
+			var pre_land := [Vector2(-3, 0), 0.24, Vector2(15, 34), Vector2(-8, 32),
+				Vector2(23, -3), Vector2(-19, -4), -0.12, 0.14, -0.02, TORSO, -1.0, -1.0]
+			return _mix(float_pose, pre_land, smoothstep(0.0, 1.0, _param))
 		"slide":
-			return [-1.15, 1.45, 1.35, 1.0, 0.0, 0.4, 0.8, -1.2, -1.0, 26.0]
+			var entry := [Vector2(-3, 13), -0.52, Vector2(25, FOOT_Y), Vector2(7, FOOT_Y),
+				Vector2(10, -2), Vector2(-25, 10), 0.0, 0.16, 0.08, 23.0, -1.0, -1.0]
+			var low := [Vector2(-3, 25), -1.12, Vector2(30, FOOT_Y), Vector2(13, FOOT_Y),
+				Vector2(9, 14), Vector2(-29, 25), 0.0, 0.12, 0.24, 23.0, -1.0, -1.0]
+			return _mix(entry, low, smoothstep(0.0, 0.16, _age))
 		"roll":
-			return [0.9, 1.8, 0.2, 1.7, 0.1, 1.3, 1.9, 1.2, 1.8, 20.0]
-		"trick":
-			return [0.5, 1.9, 0.2, 1.8, 0.1, 1.3, 1.9, 1.2, 1.8, 6.0]
+			# Trois poses serrées autour du pivot, avec rotation synchronisée sur ROLL_TIME.
+			var enter := [Vector2(-7, 22), 1.0, Vector2(15, 32), Vector2(-8, 33),
+				Vector2(17, 28), Vector2(9, 29), 0.10, 0.15, 0.3, 19.0, -1.0, -1.0]
+			var tuck := [Vector2(-11, 24), 1.55, Vector2(4, 30), Vector2(-1, 26),
+				Vector2(9, 21), Vector2(7, 27), 0.6, 0.8, 0.38, 19.0, 1.0, 1.0]
+			var exit_pose := [Vector2(-8, 17), 0.85, Vector2(21, 34), Vector2(-3, 34),
+				Vector2(24, 6), Vector2(-12, 18), 0.0, 0.1, -0.12, 22.0, -1.0, -1.0]
+			return _three(enter, tuck, exit_pose, _param, 0.53)
 		"vault":
-			return [0.6, 1.4, 0.2, 1.0, -0.3, 0.9, 0.9, 1.0, 1.0, -4.0]
+			# Prise d'appui, passage groupé, ouverture des jambes : séquence originale.
+			var reach := [Vector2(-3, -2), 0.50, Vector2(18, 18), Vector2(-13, 33),
+				Vector2(26, -1), Vector2(15, -13), 0.1, 0.3, -0.12, TORSO, -1.0, -1.0]
+			var pass_over := [Vector2(-4, -4), 1.05, Vector2(24, 0), Vector2(11, 19),
+				Vector2(18, 17), Vector2(5, 15), 0.46, 0.45, -0.28, 22.0, 1.0, 1.0]
+			var open := [Vector2(-3, 0), 0.28, Vector2(22, 28), Vector2(-14, 33),
+				Vector2(18, -22), Vector2(-17, -6), -0.1, 0.3, -0.1, TORSO, -1.0, -1.0]
+			return _three(reach, pass_over, open, _param, 0.47)
+		"trick":
+			var start := [Vector2(-4, 0), 0.28, Vector2(18, 28), Vector2(-18, 31),
+				Vector2(25, -23), Vector2(-12, -7), 0.1, 0.2, -0.1, TORSO, -1.0, -1.0]
+			var tuck := [Vector2(-11, 5), 1.50, Vector2(4, 18), Vector2(12, 12),
+				Vector2(13, 10), Vector2(11, 15), 0.6, 0.7, 0.15, 21.0, 1.0, 1.0]
+			var open := [Vector2(-4, 0), 0.15, Vector2(17, 32), Vector2(-10, 30),
+				Vector2(20, -4), Vector2(-22, -5), 0.0, 0.15, 0.0, TORSO, -1.0, -1.0]
+			return _three(start, tuck, open, _param, 0.46)
 		"stumble":
-			var j := sin(_time * 30.0) * 0.15
-			return [0.55 + j, 0.7, 0.2, -0.8, -0.9, 1.7, 1.2, -1.3, -1.0, 2.0]
+			var sway := sin(_age * 24.0) * exp(-_age * 4.0)
+			var stumble := [Vector2(-6, 8 + _landing * 4), 0.75 + sway * 0.12,
+				Vector2(19, FOOT_Y), Vector2(-15, 32), Vector2(30, -4), Vector2(-13, -7),
+				0.12, 0.20, 0.06, 23.0, -1.0, -1.0]
+			return _mix(stumble, _run_pose(), smoothstep(0.10, 0.64, _age))
 		"hang":
-			var sw := sin(_time * 4.0) * 0.12
-			return [0.05, 0.15 + sw, 0.05, -0.1 + sw, -0.2, 2.95, 3.0, 2.95, 3.0, 0.0]
+			var s := sin(_time * 6.0) * 1.5
+			return [Vector2(-4, 5), -0.05, Vector2(9 + s, 32), Vector2(-11 - s, 28),
+				Vector2(12, -41), Vector2(17, -39), 0.1, 0.3, -0.06, TORSO, -1.0, -1.0]
 		"mantle":
-			return [0.35, 1.0, 0.2, 0.3, -0.6, 0.5, 0.9, 0.4, 0.8, -6.0]
+			var pull := [Vector2(-6, 5), 0.42, Vector2(13, 25), Vector2(-10, 33),
+				Vector2(19, -39), Vector2(16, -37), 0.1, 0.2, -0.1, TORSO, -1.0, -1.0]
+			var over := [Vector2(-7, 4), 0.95, Vector2(23, 10), Vector2(8, 26),
+				Vector2(23, -1), Vector2(12, 1), 0.10, 0.3, -0.12, TORSO, 1.0, 1.0]
+			return _three(pull, over, _ready_pose(), _param, 0.58)
 		"wall":
-			var a := 0.5 + sin(p) * 0.3
-			var b := 0.2 + sin(p + PI) * 0.3
-			return [0.12, a, a - 0.9, b, b - 0.9, 2.5, 2.8, 2.2, 2.6, -2.0]
+			var wave := sin(_phase * TAU)
+			if _param > 0.15:
+				return [Vector2(-7, 2), 0.44, Vector2(16, 9 + wave * 13), Vector2(14, 12 - wave * 13),
+					Vector2(23, -26 + wave * 10), Vector2(20, -15 - wave * 10),
+					0.55, 0.55, -0.10, TORSO, -1.0, -1.0]
+			return [Vector2(-9, 3), 0.22, Vector2(13, 30), Vector2(15, 13),
+				Vector2(23, -12), Vector2(15, -30), 0.8, 0.6, 0.04, TORSO, -1.0, -1.0]
 		"climb":
-			var a := 0.4 + sin(p) * 0.5
-			var b := 0.4 + sin(p + PI) * 0.5
-			var u1 := 2.6 + sin(p) * 0.5
-			var u2 := 2.6 + sin(p + PI) * 0.5
-			return [0.0, a, a - 1.1, b, b - 1.1, u1, u1 + 0.2, u2, u2 + 0.2, 0.0]
+			var wave := sin(_phase * TAU)
+			return [Vector2(-4, 2), 0.09, Vector2(10, 21 + wave * 12), Vector2(8, 21 - wave * 12),
+				Vector2(17, -29 + wave * 11), Vector2(18, -29 - wave * 11),
+				0.1, 0.1, -0.07, TORSO, -1.0, -1.0]
 		"zip":
-			var s := sin(_time * 3.0) * 0.15
-			return [0.0, 0.1 + s, 0.1 + s, -0.1 + s, -0.1 + s, 3.0, 3.0, 3.0, 3.0, 0.0]
-	var breathe := sin(_time * 2.5) * 0.03
-	return [0.03, 0.1, 0.1, -0.1, -0.1, 0.15 + breathe, 0.4, -0.15 - breathe, 0.2, 0.0]
+			var swing := sin(_time * 5.0) * 2.0
+			return [Vector2(-4, 1), 0.04, Vector2(13 + swing, 29), Vector2(-10 + swing, 34),
+				Vector2(6, -43), Vector2(14, -42), 0.15, 0.28, -0.05, TORSO, -1.0, -1.0]
+	return _idle_pose()
 
 
 func _process(delta: float) -> void:
 	_time += delta
-	if _state == "run":
-		_phase += delta * (_speed / 420.0) * 14.0
+	_age += delta
+	_display_speed = lerpf(_display_speed, _speed, 1.0 - exp(-delta * 12.0))
+	if _state in ["run", "stumble"]:
+		var fast := clampf((_display_speed - 180.0) / 750.0, 0.0, 1.0)
+		_phase = fposmod(_phase + delta * lerpf(1.65, 3.7, fast), 1.0)
 	elif _state == "wall":
-		_phase += delta * 12.0
+		_phase = fposmod(_phase + delta * 2.4, 1.0)
 	elif _state == "climb":
-		_phase += delta * (_speed / 250.0) * 10.0
+		_phase = fposmod(_phase + delta * clampf(_speed / 185.0, 0.0, 2.5), 1.0)
+
+	# Les figures sont liées au temps physique du mouvement, pas au nombre de frames.
 	if _state == "roll":
-		_roll_angle += delta * TAU / 0.45
-		rotation = _roll_angle
-		var pivot := Vector2(0.0, 20.0)
-		position = pivot - pivot.rotated(_roll_angle)
+		rotation = TAU * smoothstep(0.0, 1.0, _param)
+		var pivot := Vector2(0, 18)
+		position = pivot - pivot.rotated(rotation)
 	elif _state == "trick":
-		rotation = _param * TAU
+		rotation = TAU * smoothstep(0.0, 1.0, _param)
 		position = Vector2.ZERO
 	else:
-		_roll_angle = 0.0
-		rotation = 0.0
-		position = Vector2.ZERO
-	var goal := _goal()
-	var w := 1.0 - exp(-delta * 22.0)
-	for i in _cur.size():
-		_cur[i] = lerpf(_cur[i], goal[i], w)
+		var grounded := _state in ["ready", "idle", "run", "slide", "stumble"]
+		var angle := clampf(terrain_angle, -0.45, 0.45) if grounded else 0.0
+		rotation = lerp_angle(rotation, angle, 1.0 - exp(-delta * 18.0))
+		var pivot := Vector2(0, 40) if grounded else Vector2.ZERO
+		position = pivot - pivot.rotated(rotation)
 
-	_dip = move_toward(_dip, 0.0, delta * 60.0)
-	var hip := Vector2(0.0, HIP_Y + _cur[9] + _dip)
-	var lean: float = _cur[0]
+	_landing = move_toward(_landing, 0.0, delta * 3.8)
+	var target := _goal()
+	# Contact de course précis ; changement de pose amorti lors d'une transition.
+	var response := 32.0 if _state in ["run", "vault", "trick", "roll", "slide"] else 22.0
+	var weight := 1.0 - exp(-delta * response)
+	_pose = _mix(_pose, target, weight)
+	queue_redraw()
+
+
+## IK à deux segments : longueur fixe de la cuisse/tibia (ou bras/avant-bras).
+## Retourne le coude/genou et l'extrémité réellement atteignable ; passage amorti entre deux sens de flexion.
+func _ik(origin: Vector2, target: Vector2, len_a: float, len_b: float, bend: float) -> PackedVector2Array:
+	var offset := target - origin
+	var raw := offset.length()
+	var dir := offset.normalized() if raw > 0.001 else Vector2.DOWN
+	var d := clampf(raw, absf(len_a - len_b) + 0.1, len_a + len_b - 0.1)
+	var along := (len_a * len_a - len_b * len_b + d * d) / (2.0 * d)
+	var h := sqrt(maxf(len_a * len_a - along * along, 0.0))
+	var perpendicular := Vector2(dir.y, -dir.x)
+	return PackedVector2Array([origin + dir * along + perpendicular * h * clampf(bend, -1.0, 1.0), origin + dir * d])
+
+
+func _edge(back: bool) -> Color:
+	var color := rim.lerp(jacket.lightened(0.45), 0.24)
+	color.a = 0.30 if back else 0.68
+	if _sil:
+		color = Color(0.55, 0.65, 0.77, 0.24 if back else 0.60)
+	return color
+
+
+func _accent() -> Color:
+	return jacket.lightened(0.22) if not _sil else jacket.darkened(0.15)
+
+
+func _outline(points: PackedVector2Array, fill: Color, edge: Color, width := 1.0) -> void:
+	draw_colored_polygon(points, fill)
+	var closed := points.duplicate()
+	closed.append(points[0])
+	draw_polyline(closed, edge, width, true)
+
+
+func _joints(a: Vector2, b: Vector2, c: Vector2, w1: float, w2: float, fill: Color, edge: Color) -> void:
+	# Contours tracés en premier pour souder les segments au niveau de l'articulation.
+	draw_line(a, b, edge, w1 + 1.8, true)
+	draw_line(b, c, edge, w2 + 1.8, true)
+	draw_circle(b, maxf(w1, w2) * 0.47 + 0.9, edge)
+	draw_line(a, b, fill, w1, true)
+	draw_line(b, c, fill, w2, true)
+	draw_circle(b, maxf(w1, w2) * 0.47, fill)
+
+
+func _shoe(ankle: Vector2, pitch: float, back: bool) -> void:
+	var f := Vector2.RIGHT.rotated(pitch)
+	var d := Vector2.DOWN.rotated(pitch)
+	var pts := PackedVector2Array([
+		ankle - f * 4.4 - d * 1.8, ankle + f * 4.0 - d * 2.0,
+		ankle + f * 10.0 + d * 2.0, ankle + f * 10.5 + d * 4.7,
+		ankle - f * 4.4 + d * 4.7, ankle - f * 5.0 + d * 2.0])
+	_outline(pts, DARK if back or _sil else SHADOW, _edge(back), 1.1)
+	if not _sil and not back:
+		draw_line(ankle - f * 3.2 + d * 4.0, ankle + f * 9.4 + d * 4.0, _accent(), 1.5, true)
+
+
+func _leg(hip: Vector2, joints: PackedVector2Array, pitch: float, back: bool) -> void:
+	var knee := joints[0]
+	var ankle := joints[1]
+	var fill := DARK if back or _sil else SHADOW
+	_joints(hip, knee, ankle, 10.8, 7.3, fill, _edge(back))
+	if not back and not _sil:
+		draw_line(hip.lerp(knee, 0.20), hip.lerp(knee, 0.72), FABRIC, 2.2, true)
+	_shoe(ankle, pitch, back)
+
+
+func _arm(shoulder: Vector2, joints: PackedVector2Array, back: bool) -> void:
+	var elbow := joints[0]
+	var hand := joints[1]
+	var fill := DARK if back or _sil else FABRIC
+	_joints(shoulder, elbow, hand, 7.5, 5.4, fill, _edge(back))
+	var side := (hand - elbow).normalized()
+	draw_circle(hand + side, 3.1, _edge(back))
+	draw_circle(hand + side, 2.35, DARK)
+	if not back:
+		# Brassard de course asymétrique : distingue les huit concurrents.
+		draw_line(shoulder.lerp(elbow, 0.44), shoulder.lerp(elbow, 0.68),
+			_accent(), 6.3, true)
+		if not _sil:
+			draw_line(elbow.lerp(hand, 0.82), hand, PANEL, 5.3, true)
+
+
+func _draw() -> void:
+	if _pose.is_empty():
+		return
+	var hip: Vector2 = _pose[P.HIP]
+	var lean: float = _pose[P.LEAN]
 	var up := Vector2(sin(lean), -cos(lean))
 	var fwd := Vector2(cos(lean), sin(lean))
-	var shoulder := hip + up * TORSO
+	var shoulder := hip + up * float(_pose[P.TORSO_LEN])
+	var head_tilt: float = clampf(lean * 0.52 + float(_pose[P.HEAD]), -1.2, 1.2)
+	var front_leg := _ik(hip, _pose[P.FOOT_F], THIGH, SHIN, 1.0)
+	var back_leg := _ik(hip - fwd * 1.0, _pose[P.FOOT_B], THIGH, SHIN, 1.0)
+	var front_arm := _ik(shoulder, _pose[P.HAND_F], ARM, FOREARM, _pose[P.ELBOW_F])
+	var back_arm := _ik(shoulder - fwd * 1.3, _pose[P.HAND_B], ARM, FOREARM, _pose[P.ELBOW_B])
+	_arm(shoulder - fwd * 1.3, back_arm, true)
+	_leg(hip - fwd * 1.0, back_leg, _pose[P.TOE_B], true)
 
-	# Torse : dos, poitrine, ventre.
-	var mid := hip + up * (TORSO * 0.5)
-	_torso.set_pts(PackedVector2Array([
-		shoulder - fwd * 5.5 + up * 1.0,
-		shoulder + fwd * 4.0 + up * 1.5,
-		mid + fwd * 6.0 + up * 4.0,
-		hip + fwd * 5.0 - up * 1.0,
-		hip - fwd * 5.5 - up * 2.5,
-		mid - fwd * 6.5 + up * 2.0,
-	]))
-	# Cou, tête, casquette.
-	var head_c := shoulder + up * 10.5 + fwd * 1.0
-	_neck.set_pts(PackedVector2Array([shoulder + up * 1.0, head_c - up * 3.0]))
-	var tilt := lean * 0.5
-	var ell := PackedVector2Array()
-	for i in 14:
-		var a := TAU * i / 14.0
-		ell.append(head_c + Vector2(cos(a) * 5.4, sin(a) * 6.4).rotated(tilt))
-	_head.set_pts(ell)
-	var cap := PackedVector2Array()
-	for i in 9:
-		var a := PI + PI * 1.0 * i / 8.0 - 0.1
-		cap.append(head_c + Vector2(cos(a) * 6.0, sin(a) * 6.9 - 0.4).rotated(tilt))
-	cap.append(head_c + Vector2(11.5, -2.2).rotated(tilt))
-	cap.append(head_c + Vector2(6.0, -1.0).rotated(tilt))
-	_cap.set_pts(cap)
+	# Coupe de veste originale : épaules, capuche, taille ajustée et pan arrière.
+	var torso := PackedVector2Array([
+		shoulder - fwd * 6.2 - up * 0.3, shoulder + fwd * 6.0 + up * 0.8,
+		shoulder + fwd * 6.9 - up * 6.8, hip + fwd * 4.8 - up * 2.4,
+		hip - fwd * 5.4 - up * 3.0, hip - fwd * 7.7 + up * 8.0,
+		shoulder - fwd * 7.2 - up * 4.5])
+	_outline(torso, DARK if _sil else SHADOW, _edge(false), 1.2)
+	if not _sil:
+		var panel := PackedVector2Array([
+			shoulder - fwd * 6.3, shoulder - fwd * 1.1,
+			hip - fwd * 2.6 + up * 2.0, hip - fwd * 5.2 + up * 3.0])
+		draw_colored_polygon(panel, FABRIC)
+		draw_line(hip - fwd * 4.8 - up * 1.6, hip + fwd * 3.8 - up * 1.2, _accent(), 1.35, true)
+	# Pan de veste : suit la vitesse sans mettre en danger la lisibilité du contour.
+	if _state in ["run", "jump", "vault", "fall", "zip", "wall", "slide"]:
+		var flutter := sin(_time * 16.0) * 1.6
+		var tail := hip - fwd * 6.0
+		var cloth := PackedVector2Array([tail + up * 4, tail - up * 2,
+			tail - fwd * (6.0 + _display_speed * 0.009) - up * (3.0 + flutter)])
+		_outline(cloth, DARK if _sil else FABRIC, _edge(true), 0.7)
 
-	# Membres.
-	var knee_f := hip + Vector2(sin(_cur[1]), cos(_cur[1])) * THIGH
-	var ank_f := knee_f + Vector2(sin(_cur[2]), cos(_cur[2])) * SHIN
-	var knee_b := hip + Vector2(sin(_cur[3]), cos(_cur[3])) * THIGH
-	var ank_b := knee_b + Vector2(sin(_cur[4]), cos(_cur[4])) * SHIN
-	_thigh_f.set_pts(PackedVector2Array([hip, knee_f]))
-	_shin_f.set_pts(PackedVector2Array([knee_f, ank_f]))
-	_thigh_b.set_pts(PackedVector2Array([hip, knee_b]))
-	_shin_b.set_pts(PackedVector2Array([knee_b, ank_b]))
-	_shoe_f.set_pts(_shoe(ank_f, _cur[2]))
-	_shoe_b.set_pts(_shoe(ank_b, _cur[4]))
+	_leg(hip, front_leg, _pose[P.TOE_F], false)
 
-	var elb_f := shoulder + Vector2(sin(_cur[5]), cos(_cur[5])) * ARM
-	var hnd_f := elb_f + Vector2(sin(_cur[6]), cos(_cur[6])) * FOREARM
-	var elb_b := shoulder + Vector2(sin(_cur[7]), cos(_cur[7])) * ARM
-	var hnd_b := elb_b + Vector2(sin(_cur[8]), cos(_cur[8])) * FOREARM
-	_arm_f.set_pts(PackedVector2Array([shoulder, elb_f]))
-	_fore_f.set_pts(PackedVector2Array([elb_f, hnd_f]))
-	_arm_b.set_pts(PackedVector2Array([shoulder, elb_b]))
-	_fore_b.set_pts(PackedVector2Array([elb_b, hnd_b]))
-	_hand_f.set_pts(_disc(hnd_f, 3.0))
-	_hand_b.set_pts(_disc(hnd_b, 3.0))
-	_update_scarf(delta, shoulder + up * 3.0 - fwd * 2.0)
-
-
-func _shoe(ankle: Vector2, a: float) -> PackedVector2Array:
-	var down := Vector2(sin(a), cos(a))
-	var f := Vector2(cos(a), -sin(a))
-	return PackedVector2Array([
-		ankle - f * 3.0 - down * 1.5,
-		ankle + f * 6.0 - down * 1.5,
-		ankle + f * 11.0 + down * 2.0,
-		ankle + f * 11.0 + down * 4.5,
-		ankle - f * 3.0 + down * 4.5,
-	])
-
-
-func _disc(c: Vector2, r: float) -> PackedVector2Array:
-	var p := PackedVector2Array()
-	for i in 8:
-		p.append(c + Vector2.from_angle(TAU * i / 8.0) * r)
-	return p
-
-
-## Écharpe : suit le coureur avec du retard (positions mondiales), pousse vers l'arrière avec la vitesse.
-func _update_scarf(delta: float, neck_local: Vector2) -> void:
-	var g_prev := to_global(neck_local)
-	var out := PackedVector2Array()
-	out.append(neck_local)
-	var wind := Vector2(-_speed * 0.012, 0.7)
-	for i in range(1, SCARF_N):
-		if _scarf_pts[i] == Vector2.ZERO:
-			_scarf_pts[i] = g_prev - Vector2(SCARF_SEG, 0.0)
-		var d := _scarf_pts[i] - g_prev + wind
-		d.y += sin(_time * 14.0 + i * 1.3) * 0.5
-		d = d.normalized() * SCARF_SEG
-		_scarf_pts[i] = g_prev + d
-		g_prev = _scarf_pts[i]
-		out.append(to_local(_scarf_pts[i]))
-	_scarf.set_pts(out)
+	# La capuche possède une géométrie propre, avec un petit visage de profil en retrait.
+	var h := shoulder + up * 7.7 + fwd * 1.5
+	var hr := Vector2.RIGHT.rotated(head_tilt)
+	var hd := Vector2.DOWN.rotated(head_tilt)
+	var hood := PackedVector2Array([
+		h - hr * 7.5 + hd * 3.2, h - hr * 7.2 - hd * 3.5,
+		h - hr * 3.8 - hd * 7.8, h + hr * 2.5 - hd * 7.2,
+		h + hr * 6.0 - hd * 3.3, h + hr * 7.1 + hd * 1.5,
+		h + hr * 5.0 + hd * 6.1, h - hr * 4.9 + hd * 7.3])
+	_outline(hood, DARK if _sil else FABRIC, _edge(false), 1.1)
+	var face := PackedVector2Array([h + hr * 2.8 - hd * 4.4,
+		h + hr * 5.1 - hd * 2.0, h + hr * 7.1 + hd * 0.5,
+		h + hr * 4.6 + hd * 1.8, h + hr * 3.9 + hd * 4.4,
+		h + hr * 1.0 + hd * 5.0])
+	draw_colored_polygon(face, DARK)
+	if not _sil:
+		draw_line(h - hr * 4.8 - hd * 4.0, h - hr * 2.4 - hd * 6.0, PANEL, 1.4, true)
+		draw_line(h - hr * 1.5 + hd * 6.0, h - hr * 5.8 + hd * 7.1, _accent(), 1.1, true)
+	_arm(shoulder, front_arm, false)

@@ -5,6 +5,7 @@ extends Area2D
 const LightTex := preload("res://scripts/decor/light_tex.gd")
 
 @export var duration := 3.0
+var _collected := false
 
 
 func _ready() -> void:
@@ -30,6 +31,7 @@ func _ready() -> void:
 
 
 func _on_body_entered(body: Node2D) -> void:
-	if body.has_method("boost") and not body.is_ai:
+	if body.has_method("boost") and not body.is_ai and not body.finished and not _collected:
+		_collected = true
 		body.boost(duration)
 		queue_free()

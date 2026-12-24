@@ -16,10 +16,12 @@ const SKIP := [
 func _ready() -> void:
 	z_index = -1
 	var tex := LightTex.radial(256)
+	var track := get_tree().get_first_node_in_group("downhill_track")
 	var x := start
-	while x < finish:
-		if not _skipped(x):
-			_lamp(x, tex)
+	var end_x: float = track.FINISH_X if track else finish
+	while x < end_x:
+		if track or not _skipped(x):
+			_lamp(x, tex, track.ground_y(x) if track else 0.0)
 		x += spacing
 
 
@@ -30,18 +32,20 @@ func _skipped(x: float) -> bool:
 	return false
 
 
-func _lamp(x: float, tex: Texture2D) -> void:
+func _lamp(x: float, tex: Texture2D, base_y: float) -> void:
 	var dark := Color(0.07, 0.06, 0.1)
 	var pole := Polygon2D.new()
 	pole.color = dark
+	pole.position.y = base_y
 	pole.polygon = PackedVector2Array([Vector2(x - 2.5, -150.0), Vector2(x + 2.5, -150.0), Vector2(x + 2.5, 0.0), Vector2(x - 2.5, 0.0)])
 	add_child(pole)
 	var arm := Line2D.new()
 	arm.width = 4.0
+	arm.position.y = base_y
 	arm.default_color = dark
 	arm.points = PackedVector2Array([Vector2(x, -150.0), Vector2(x + 18.0, -158.0)])
 	add_child(arm)
-	var bulb_pos := Vector2(x + 18.0, -158.0)
+	var bulb_pos := Vector2(x + 18.0, base_y - 158.0)
 	var glow := Sprite2D.new()
 	glow.texture = tex
 	glow.position = bulb_pos

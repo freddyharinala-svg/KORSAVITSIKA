@@ -4,6 +4,9 @@ extends Area2D
 const LightTex := preload("res://scripts/decor/light_tex.gd")
 
 
+var _collected := false
+
+
 func _ready() -> void:
 	var circle := CircleShape2D.new()
 	circle.radius = 12.0
@@ -22,10 +25,12 @@ func _ready() -> void:
 
 
 func _on_body_entered(body: Node2D) -> void:
-	if "coins" in body and not body.is_ai:
-		body.coins += 1
-		_sparkle()
-		queue_free()
+	if _collected or not ("coins" in body) or body.is_ai or body.finished:
+		return
+	_collected = true
+	body.coins += 1
+	_sparkle()
+	queue_free()
 
 
 func _sparkle() -> void:

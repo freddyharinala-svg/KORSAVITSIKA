@@ -1,5 +1,5 @@
 extends Area2D
-## Pics : tuent le joueur (retour au départ).
+## Obstacle : pénalité de vitesse, sans interrompre la course.
 
 
 const LightTex := preload("res://scripts/decor/light_tex.gd")
@@ -36,5 +36,5 @@ func _ready() -> void:
 
 
 func _on_body_entered(body: Node2D) -> void:
-	if body.has_method("die"):
-		body.die()
+	if body.has_method("hit_obstacle"):
+		body.hit_obstacle()
